@@ -60,6 +60,9 @@ export function AnalyticsDashboardClient({ initialData }: AnalyticsDashboardClie
   const [liveEnabled, setLiveEnabled] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [syncingGsc, setSyncingGsc] = useState(false);
+  const [selectedPublishDay, setSelectedPublishDay] = useState<string>(
+    initialData.publishedByDay?.[0]?.date || ""
+  );
 
   const refreshData = useCallback(async () => {
     setRefreshing(true);
@@ -939,6 +942,116 @@ export function AnalyticsDashboardClient({ initialData }: AnalyticsDashboardClie
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Published Posts Per Day (Click Day to View List) */}
+      <div className="bg-white rounded-xl p-5 border border-stone-200 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
+              <FileText className="w-4 h-4 text-red-600" />
+              Published Posts Per Day (Click a Day to View List)
+            </h2>
+            <p className="text-xs text-stone-500 mt-0.5">
+              Total {data.summary.totalPublishedArticles} published posts across{" "}
+              {data.publishedByDay?.length || 0} day(s) in IST.
+            </p>
+          </div>
+        </div>
+
+        {!data.publishedByDay || data.publishedByDay.length === 0 ? (
+          <p className="text-xs text-stone-400">No published posts yet.</p>
+        ) : (
+          <>
+            <div className="flex flex-wrap gap-2">
+              {data.publishedByDay.map((day) => {
+                const isSelected = day.date === selectedPublishDay;
+                return (
+                  <button
+                    key={day.date}
+                    type="button"
+                    onClick={() => setSelectedPublishDay(day.date)}
+                    className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                      isSelected
+                        ? "bg-stone-900 text-white border-stone-900 shadow-xs"
+                        : "bg-stone-50 text-stone-800 border-stone-200 hover:bg-stone-100"
+                    }`}
+                  >
+                    <span>{day.label}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                        isSelected
+                          ? "bg-red-600 text-white"
+                          : "bg-stone-200 text-stone-700"
+                      }`}
+                    >
+                      {day.count} posts
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {(() => {
+              const activeDay =
+                data.publishedByDay.find((d) => d.date === selectedPublishDay) ||
+                data.publishedByDay[0];
+              if (!activeDay) return null;
+              return (
+                <div className="border border-stone-200 rounded-lg overflow-hidden">
+                  <div className="px-4 py-2.5 bg-stone-50 border-b border-stone-200 flex items-center justify-between text-xs font-bold text-stone-800">
+                    <span>
+                      {activeDay.label} — {activeDay.count} Published Article(s)
+                    </span>
+                  </div>
+                  <div className="divide-y divide-stone-100 max-h-80 overflow-y-auto">
+                    {activeDay.articles.map((art) => {
+                      const timeStr = new Date(art.publishedAt).toLocaleTimeString(
+                        "en-IN",
+                        {
+                          timeZone: "Asia/Kolkata",
+                          hour: "numeric",
+                          minute: "2-digit",
+                          hour12: true,
+                        }
+                      );
+                      return (
+                        <div
+                          key={art.id}
+                          className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs hover:bg-stone-50"
+                        >
+                          <div className="min-w-0">
+                            <Link
+                              href={`/article/${art.slug}`}
+                              target="_blank"
+                              className="font-semibold text-stone-900 hover:text-red-700 line-clamp-1"
+                            >
+                              {art.title}
+                            </Link>
+                            <div className="text-[11px] text-stone-500 mt-0.5 capitalize">
+                              {timeStr} IST · {art.category} · {art.authorName}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-3 shrink-0">
+                            <span className="font-bold text-stone-700">
+                              {art.views.toLocaleString()} views
+                            </span>
+                            <Link
+                              href={`/admin/editor/${art.id}`}
+                              className="px-2 py-1 rounded border border-stone-300 text-[11px] font-medium text-stone-700 hover:bg-stone-100"
+                            >
+                              Edit
+                            </Link>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+          </>
+        )}
       </div>
 
       {/* Google Search Console Sitemap Automation */}

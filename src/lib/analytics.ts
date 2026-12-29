@@ -85,6 +85,20 @@ export interface AnalyticsPayload {
     generatedAt: string;
   };
   gscSitemaps: GscSyncSnapshot | null;
+  publishedByDay: Array<{
+    date: string;
+    label: string;
+    count: number;
+    articles: Array<{
+      id: string;
+      slug: string;
+      title: string;
+      category: string;
+      authorName: string;
+      views: number;
+      publishedAt: string;
+    }>;
+  }>;
 }
 
 let ensuredViewEventsTable = false;
@@ -507,6 +521,60 @@ export async function getAnalyticsData(): Promise<AnalyticsPayload> {
     }
   }
 
+  const pubDayMap = new Map<
+    string,
+    {
+      date: string;
+      label: string;
+      articles: Array<{
+        id: string;
+        slug: string;
+        title: string;
+        category: string;
+        authorName: string;
+        views: number;
+        publishedAt: string;
+      }>;
+    }
+  >();
+
+  for (const a of [...published].sort((x, y) =>
+    (y.publishedAt || "").localeCompare(x.publishedAt || "")
+  )) {
+    const dt = new Date(a.publishedAt || Date.now());
+    const dateKey = Number.isNaN(dt.getTime())
+      ? "unknown"
+      : dt.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    const label = Number.isNaN(dt.getTime())
+      ? "Unknown Date"
+      : dt.toLocaleDateString("en-IN", {
+          timeZone: "Asia/Kolkata",
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+        });
+    const entry = pubDayMap.get(dateKey) ?? { date: dateKey, label, articles: [] };
+    entry.articles.push({
+      id: a.id,
+      slug: a.slug,
+      title: a.title,
+      category: a.category,
+      authorName: a.authorName,
+      views: a.views ?? 0,
+      publishedAt: a.publishedAt,
+    });
+    pubDayMap.set(dateKey, entry);
+  }
+
+  const publishedByDay = Array.from(pubDayMap.values())
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .map((d) => ({
+      date: d.date,
+      label: d.label,
+      count: d.articles.length,
+      articles: d.articles,
+    }));
+
   return {
     realtime: {
       viewsLast5Min,
@@ -552,5 +620,6 @@ export async function getAnalyticsData(): Promise<AnalyticsPayload> {
       generatedAt: now.toISOString(),
     },
     gscSitemaps,
+    publishedByDay,
   };
 }
