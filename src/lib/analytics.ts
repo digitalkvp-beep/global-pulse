@@ -6,6 +6,7 @@ export interface RealtimeEvent {
   title: string;
   category: string;
   country: string;
+  city: string;
   device: string;
   referrer: string;
   viewedAt: string;
@@ -43,7 +44,8 @@ export interface AnalyticsPayload {
   breakdowns: {
     byCategory: Array<{ category: string; articles: number; views: number; sharePct: number }>;
     byAuthor: Array<{ authorName: string; authorSlug: string; articles: number; views: number }>;
-    byCountry: Array<{ country: string; views: number }>;
+    byCountry: Array<{ country: string; views: number; sharePct: number }>;
+    byCity: Array<{ city: string; country: string; views: number; sharePct: number }>;
     byDevice: Array<{ device: string; views: number }>;
     byReferrer: Array<{ source: string; views: number }>;
   };
@@ -85,12 +87,18 @@ async function ensureViewEventsTable(): Promise<void> {
           title TEXT,
           category TEXT,
           country TEXT,
+          city TEXT,
           device TEXT,
           referrer TEXT,
           viewedAt TEXT NOT NULL
         )`
       )
       .run();
+    try {
+      await d1.prepare("ALTER TABLE view_events ADD COLUMN city TEXT").run();
+    } catch {
+      // Column already exists
+    }
     await d1
       .prepare("CREATE INDEX IF NOT EXISTS idx_view_events_viewedAt ON view_events(viewedAt DESC)")
       .run();
@@ -142,6 +150,7 @@ export function classifyDevice(userAgent: string): string {
 export async function recordViewEvent(params: {
   slug: string;
   country?: string;
+  city?: string;
   device?: string;
   referrer?: string;
 }): Promise<void> {
@@ -159,14 +168,15 @@ export async function recordViewEvent(params: {
 
   await d1
     .prepare(
-      `INSERT INTO view_events (slug, title, category, country, device, referrer, viewedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO view_events (slug, title, category, country, city, device, referrer, viewedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       params.slug,
       article?.title ?? params.slug,
       article?.category ?? "general",
       (params.country || "IN").toUpperCase().slice(0, 8),
+      (params.city || "Unknown").trim().slice(0, 64),
       params.device || "Desktop",
       params.referrer || "Direct",
       nowIso
@@ -219,7 +229,8 @@ export async function getAnalyticsData(): Promise<AnalyticsPayload> {
       const { results: recentRows } = await d1
         .prepare(
           `SELECT slug, COALESCE(title, slug) as title, COALESCE(category, 'general') as category,
-                  COALESCE(country, 'IN') as country, COALESCE(device, 'Desktop') as device,
+                  COALESCE(country, 'IN') as country, COALESCE(city, 'Unknown') as city,
+                  COALESCE(device, 'Desktop') as device,
                   COALESCE(referrer, 'Direct') as referrer, viewedAt
            FROM view_events
            WHERE viewedAt >= ?
@@ -399,20 +410,40 @@ export async function getAnalyticsData(): Promise<AnalyticsPayload> {
 
   const byAuthor = Array.from(authorMap.values()).sort((a, b) => b.views - a.views);
 
-  // Country, Device, Referrer breakdowns (from view_events last 60d)
+  // Country, City, Device, Referrer breakdowns (from view_events last 60d)
+  const totalGeoViews = Math.max(1, events60d.length);
   const countryMap = new Map<string, number>();
+  const cityMap = new Map<string, { city: string; country: string; views: number }>();
   const deviceMap = new Map<string, number>();
   const referrerMap = new Map<string, number>();
   for (const ev of events60d) {
-    countryMap.set(ev.country || "IN", (countryMap.get(ev.country || "IN") ?? 0) + 1);
+    const countryCode = ev.country || "IN";
+    const cityName = ev.city || "Unknown";
+    countryMap.set(countryCode, (countryMap.get(countryCode) ?? 0) + 1);
+    const cityKey = `${cityName}::${countryCode}`;
+    const existingCity = cityMap.get(cityKey) ?? { city: cityName, country: countryCode, views: 0 };
+    existingCity.views += 1;
+    cityMap.set(cityKey, existingCity);
     deviceMap.set(ev.device || "Desktop", (deviceMap.get(ev.device || "Desktop") ?? 0) + 1);
     referrerMap.set(ev.referrer || "Direct", (referrerMap.get(ev.referrer || "Direct") ?? 0) + 1);
   }
 
   const byCountry = Array.from(countryMap.entries())
-    .map(([country, views]) => ({ country, views }))
+    .map(([country, views]) => ({
+      country,
+      views,
+      sharePct: Math.round((views / totalGeoViews) * 1000) / 10,
+    }))
     .sort((a, b) => b.views - a.views)
-    .slice(0, 8);
+    .slice(0, 12);
+
+  const byCity = Array.from(cityMap.values())
+    .map((c) => ({
+      ...c,
+      sharePct: Math.round((c.views / totalGeoViews) * 1000) / 10,
+    }))
+    .sort((a, b) => b.views - a.views)
+    .slice(0, 12);
 
   const byDevice = Array.from(deviceMap.entries())
     .map(([device, views]) => ({ device, views }))
@@ -463,6 +494,7 @@ export async function getAnalyticsData(): Promise<AnalyticsPayload> {
       byCategory,
       byAuthor,
       byCountry,
+      byCity,
       byDevice,
       byReferrer,
     },

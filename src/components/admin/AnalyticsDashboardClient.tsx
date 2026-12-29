@@ -13,6 +13,7 @@ import {
   FileText,
   Globe,
   Layers,
+  MapPin,
   Pause,
   Play,
   RefreshCw,
@@ -226,6 +227,7 @@ export function AnalyticsDashboardClient({ initialData }: AnalyticsDashboardClie
                   </div>
                   <div className="flex items-center justify-between text-[11px] text-stone-500 mt-0.5">
                     <span>
+                      {ev.city && ev.city !== "Unknown" ? `${ev.city}, ` : ""}
                       {ev.country} · {ev.device} · {ev.referrer}
                     </span>
                     <span className="text-emerald-700 font-medium">
@@ -537,6 +539,90 @@ export function AnalyticsDashboardClient({ initialData }: AnalyticsDashboardClie
               </div>
             )}
           </div>
+        </div>
+      </div>
+
+      {/* Audience Geography: Top Countries & Top Cities */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Top Countries */}
+        <div className="bg-white rounded-xl p-5 border border-stone-200 shadow-sm">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
+              <Globe className="w-4 h-4 text-red-600" />
+              Views by Country (Last 60 Days)
+            </h2>
+            <span className="text-[11px] text-stone-400">
+              {data.breakdowns.byCountry.length} countries
+            </span>
+          </div>
+          {data.breakdowns.byCountry.length === 0 ? (
+            <p className="text-xs text-stone-400 py-6 text-center">
+              Country breakdown populates as new visits are recorded.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {data.breakdowns.byCountry.map((c) => (
+                <div key={c.country} className="space-y-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-stone-800">
+                      {c.country}
+                    </span>
+                    <span className="text-stone-500">
+                      {c.views.toLocaleString()} views ({c.sharePct}%)
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-stone-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-600 rounded-full"
+                      style={{ width: `${Math.max(4, c.sharePct)}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Top Cities */}
+        <div className="bg-white rounded-xl p-5 border border-stone-200 shadow-sm">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-red-600" />
+              Views by City (Last 60 Days)
+            </h2>
+            <span className="text-[11px] text-stone-400">
+              {data.breakdowns.byCity.length} cities
+            </span>
+          </div>
+          {data.breakdowns.byCity.length === 0 ? (
+            <p className="text-xs text-stone-400 py-6 text-center">
+              City breakdown populates automatically via Cloudflare Edge geolocation.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {data.breakdowns.byCity.map((c) => (
+                <div key={`${c.city}-${c.country}`} className="space-y-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-stone-800">
+                      {c.city}{" "}
+                      <span className="text-[10px] font-mono text-stone-400 ml-1">
+                        {c.country}
+                      </span>
+                    </span>
+                    <span className="text-stone-500">
+                      {c.views.toLocaleString()} views ({c.sharePct}%)
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-stone-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-blue-600 rounded-full"
+                      style={{ width: `${Math.max(4, c.sharePct)}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

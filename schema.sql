@@ -88,6 +88,7 @@ CREATE TABLE IF NOT EXISTS view_events (
   title TEXT,
   category TEXT,
   country TEXT,
+  city TEXT,
   device TEXT,
   referrer TEXT,
   viewedAt TEXT NOT NULL

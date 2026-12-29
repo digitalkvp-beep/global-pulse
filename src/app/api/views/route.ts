@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { incrementArticleViews } from "@/lib/repository";
 import {
   classifyDevice,
@@ -14,7 +15,19 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Missing slug" }, { status: 400 });
     }
 
-    const country = req.headers.get("cf-ipcountry") || "IN";
+    let cfCountry = req.headers.get("cf-ipcountry") || "";
+    let cfCity = req.headers.get("cf-ipcity") || "";
+    try {
+      const ctx = await getCloudflareContext({ async: true });
+      const cf = (ctx as { cf?: { country?: string; city?: string } } | undefined)?.cf;
+      if (!cfCountry && cf?.country) cfCountry = cf.country;
+      if (!cfCity && cf?.city) cfCity = cf.city;
+    } catch {
+      // Ignore outside Cloudflare Workers
+    }
+
+    const country = cfCountry || "IN";
+    const city = cfCity || "Unknown";
     const userAgent = req.headers.get("user-agent") || "";
     const rawReferrer = body.referrer || req.headers.get("referer") || "";
 
@@ -23,6 +36,7 @@ export async function POST(req: Request) {
       recordViewEvent({
         slug,
         country,
+        city,
         device: classifyDevice(userAgent),
         referrer: classifyReferrer(rawReferrer),
       }),
