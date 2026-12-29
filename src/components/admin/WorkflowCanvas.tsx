@@ -24,6 +24,7 @@ import {
 
 export interface WorkflowMetrics {
   enabledFeeds: number;
+  hasIndiaFeeds: boolean;
   publishedTotal: number;
   draftsTotal: number;
   publishedToday: number;
@@ -462,6 +463,135 @@ export function WorkflowCanvas({ metrics }: { metrics: WorkflowMetrics }) {
             </li>
           ))}
         </ul>
+      </div>
+
+      {/* Live Issues, Solutions & Traffic Growth Suggestions */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Live Diagnostics: Issues & Solutions */}
+        <section className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+          <div className="flex items-center justify-between border-b border-stone-200 pb-3">
+            <h2 className="font-serif text-lg font-bold text-stone-950 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600" />
+              Live Issues &amp; Solutions
+            </h2>
+            <span className="text-xs text-stone-500">Auto-diagnosed</span>
+          </div>
+
+          <div className="space-y-3 text-xs">
+            {!metrics.hasAiKey ? (
+              <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-200 space-y-1">
+                <div className="font-bold text-amber-900">
+                  Issue: AI Rewriter Key Missing on Worker
+                </div>
+                <p className="text-amber-800 leading-relaxed">
+                  Without an <code className="font-mono">AIza...</code>{" "}
+                  <code className="font-mono">GEMINI_API_KEY</code>, new RSS
+                  stories use the fallback template and are held as drafts by
+                  the SEO Pass Gate.
+                </p>
+                <p className="font-semibold text-stone-900 pt-1">
+                  Solution: Create a key at aistudio.google.com/apikey and add
+                  it to Cloudflare Worker Secrets → GEMINI_API_KEY.
+                </p>
+              </div>
+            ) : (
+              <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-medium">
+                ✓ AI Rewriter key is active on the Worker.
+              </div>
+            )}
+
+            {!metrics.hasIndiaFeeds && (
+              <div className="p-3.5 rounded-lg bg-blue-50 border border-blue-200 space-y-1">
+                <div className="font-bold text-blue-900">
+                  Issue: No India-Specific RSS Feeds (.co.in Match)
+                </div>
+                <p className="text-blue-800 leading-relaxed">
+                  Your domain is <strong>.co.in</strong>, but current RSS feeds
+                  are US-only. Adding India Tech, Business, and Cricket feeds
+                  accelerates Google Discover &amp; Indian search traffic.
+                </p>
+                <Link
+                  href="/admin/settings"
+                  className="inline-block font-semibold text-blue-950 underline pt-1"
+                >
+                  Solution: Add India RSS feeds in Feeds &amp; Automation →
+                </Link>
+              </div>
+            )}
+
+            {metrics.draftsTotal > 15 && (
+              <div className="p-3.5 rounded-lg bg-stone-50 border border-stone-200 space-y-1">
+                <div className="font-bold text-stone-900">
+                  Notice: {metrics.draftsTotal} Drafts in Review Queue
+                </div>
+                <p className="text-stone-600">
+                  Clean out older fallback drafts in{" "}
+                  <Link href="/admin" className="text-red-700 underline">
+                    Dashboard &amp; Queue
+                  </Link>{" "}
+                  to keep the queue focused on fresh stories.
+                </p>
+              </div>
+            )}
+
+            <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900">
+              ✓ Daily Ramp Protection active: Day {metrics.dayNumber} cap is{" "}
+              <strong>{metrics.dailyArticleLimit} articles/day</strong> and{" "}
+              <strong>{metrics.dailyWebStoryLimit} Web Stories/day</strong>.
+            </div>
+          </div>
+        </section>
+
+        {/* Traffic Growth Playbook */}
+        <section className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+          <div className="flex items-center justify-between border-b border-stone-200 pb-3">
+            <h2 className="font-serif text-lg font-bold text-stone-950 flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-red-700" />
+              Traffic Growth Suggestions
+            </h2>
+            <span className="text-xs text-stone-500">SEO &amp; Discover</span>
+          </div>
+
+          <ul className="space-y-3 text-xs text-stone-700">
+            <li className="p-3 rounded-lg bg-stone-50 border border-stone-200">
+              <strong className="text-stone-950 block">
+                1. Submit to Google Publisher Center (High Impact)
+              </strong>
+              Add <code className="font-mono">globalpulsedaily.co.in</code> +{" "}
+              <code className="font-mono">/rss.xml</code> at{" "}
+              <span className="underline">publishercenter.google.com</span> to
+              unlock Google News &amp; Google Discover mobile traffic.
+            </li>
+            <li className="p-3 rounded-lg bg-stone-50 border border-stone-200">
+              <strong className="text-stone-950 block">
+                2. Push Web Stories to Google Discover (5/day)
+              </strong>
+              Share your top{" "}
+              <Link href="/web-stories" className="text-red-700 underline">
+                /web-stories
+              </Link>{" "}
+              links in Search Console URL Inspection—visual 9:16 stories get
+              high mobile CTR.
+            </li>
+            <li className="p-3 rounded-lg bg-stone-50 border border-stone-200">
+              <strong className="text-stone-950 block">
+                3. 48-Hour GA4 + Search Console Optimization
+              </strong>
+              Once GA4 (<code className="font-mono">570334324</code>) &amp;
+              Search Console record impressions, run{" "}
+              <code className="font-mono">ga_gsc_optimizer.py</code> to boost
+              CTR on Position 8–20 keywords.
+            </li>
+            <li className="p-3 rounded-lg bg-stone-50 border border-stone-200">
+              <strong className="text-stone-950 block">
+                4. WhatsApp &amp; Social Seeding
+              </strong>
+              Use the built-in WhatsApp &amp; X share buttons on breaking
+              stories to drive initial engagement signals that trigger
+              Google Discover.
+            </li>
+          </ul>
+        </section>
       </div>
     </div>
   );

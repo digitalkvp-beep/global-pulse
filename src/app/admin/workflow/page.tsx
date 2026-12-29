@@ -30,12 +30,17 @@ export default async function AdminWorkflowPage() {
   const hasAiKey = Boolean(
     process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY
   );
+  const enabledFeeds = feeds.filter((f) => f.enabled);
+  const hasIndiaFeeds = enabledFeeds.some(
+    (f) => f.url.includes("gl=IN") || f.url.includes("ceid=IN")
+  );
 
   return (
     <AdminShell userEmail={session.email} authMode={session.mode}>
       <WorkflowCanvas
         metrics={{
-          enabledFeeds: feeds.filter((f) => f.enabled).length,
+          enabledFeeds: enabledFeeds.length,
+          hasIndiaFeeds,
           publishedTotal: stats.published,
           draftsTotal: stats.drafts,
           publishedToday,
