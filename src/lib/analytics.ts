@@ -427,7 +427,7 @@ export async function getAnalyticsData(): Promise<AnalyticsPayload> {
   const byAuthor = Array.from(authorMap.values())
     .sort((a, b) => b.views - a.views)
     .map((auth, idx) => {
-      const estimatedRevenueUsd = Math.round(((auth.views / 1000) * 6.0) * 100) / 100;
+      const estimatedRevenueUsd = Math.round(((auth.views / 1000) * 4.5) * 100) / 100;
       return {
         ...auth,
         rank: idx + 1,

@@ -378,15 +378,15 @@ export function AnalyticsDashboardClient({ initialData }: AnalyticsDashboardClie
               AdSense Revenue Roadmap: Month 1 ($200) → Month 2 ($500)
             </h2>
             <p className="text-xs text-stone-500 mt-0.5">
-              Based on ~$6.00 Tier-1 blended RPM (US, UK, CA, AU, SG + High-CPC AI/Markets). Est. 30-day run-rate:{" "}
+              Balanced Hybrid (~$4.50 blended RPM): 65% Tier-1 High-CPM (US/UK AI, Markets) + 35% High-Volume Viral (Sports, Entertainment, India). Est. 30d:{" "}
               <span className="font-bold text-stone-900">
-                ${((data.growth.last30DaysViews / 1000) * 6.0).toFixed(2)}
+                ${((data.growth.last30DaysViews / 1000) * 4.5).toFixed(2)}
               </span>{" "}
               ({data.growth.last30DaysViews.toLocaleString()} views / 30d)
             </p>
           </div>
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold">
-            Active Goal: Month 1 — $200 (Tier-1 First)
+            Active Goal: Month 1 — $200 (Balanced)
           </span>
         </div>
 
@@ -395,10 +395,10 @@ export function AnalyticsDashboardClient({ initialData }: AnalyticsDashboardClie
           <div className="p-4 rounded-lg bg-stone-50 border border-stone-200 space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-bold text-stone-900">
-                Month 1 Target: $200 (~33,500 Tier-1 views)
+                Month 1 Target: $200 (~45,000 balanced views)
               </span>
               <span className="font-semibold text-emerald-700">
-                {Math.min(100, Math.round((data.growth.last30DaysViews / 33500) * 100))}%
+                {Math.min(100, Math.round((data.growth.last30DaysViews / 45000) * 100))}%
               </span>
             </div>
             <div className="w-full h-2.5 bg-stone-200 rounded-full overflow-hidden">
@@ -407,13 +407,13 @@ export function AnalyticsDashboardClient({ initialData }: AnalyticsDashboardClie
                 style={{
                   width: `${Math.max(
                     2,
-                    Math.min(100, Math.round((data.growth.last30DaysViews / 33500) * 100))
+                    Math.min(100, Math.round((data.growth.last30DaysViews / 45000) * 100))
                   )}%`,
                 }}
               />
             </div>
             <div className="flex justify-between text-[11px] text-stone-500">
-              <span>Pace needed: ~1,120 views/day</span>
+              <span>Pace needed: ~1,500 views/day</span>
               <span>Today: {data.growth.todayViews.toLocaleString()} views</span>
             </div>
           </div>
@@ -422,10 +422,10 @@ export function AnalyticsDashboardClient({ initialData }: AnalyticsDashboardClie
           <div className="p-4 rounded-lg bg-stone-50 border border-stone-200 space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-bold text-stone-900">
-                Month 2 Target: $500 (~83,500 Tier-1 views)
+                Month 2 Target: $500 (~112,000 balanced views)
               </span>
               <span className="font-semibold text-blue-700">
-                {Math.min(100, Math.round((data.growth.last30DaysViews / 83500) * 100))}%
+                {Math.min(100, Math.round((data.growth.last30DaysViews / 112000) * 100))}%
               </span>
             </div>
             <div className="w-full h-2.5 bg-stone-200 rounded-full overflow-hidden">
@@ -434,13 +434,13 @@ export function AnalyticsDashboardClient({ initialData }: AnalyticsDashboardClie
                 style={{
                   width: `${Math.max(
                     2,
-                    Math.min(100, Math.round((data.growth.last30DaysViews / 83500) * 100))
+                    Math.min(100, Math.round((data.growth.last30DaysViews / 112000) * 100))
                   )}%`,
                 }}
               />
             </div>
             <div className="flex justify-between text-[11px] text-stone-500">
-              <span>Pace needed: ~2,800 views/day</span>
+              <span>Pace needed: ~3,750 views/day</span>
               <span>30 articles/day + 5 Web Stories/day</span>
             </div>
           </div>
@@ -454,25 +454,25 @@ export function AnalyticsDashboardClient({ initialData }: AnalyticsDashboardClie
               Week 1 (Days 1–7)
             </div>
             <p className="text-stone-600 mt-1">
-              10 posts/day from US/UK/CA AI, Markets &amp; Cybersecurity feeds + Publisher Center. Goal: 250–400/day.
+              10 posts/day mixing US/UK AI &amp; Markets (high CPM) + Sports &amp; Viral Trends (high views). Goal: 350–500/day.
             </p>
           </div>
           <div className="p-2.5 rounded-lg border border-stone-200 bg-white">
             <div className="font-bold text-stone-900">Week 2 (Days 8–14)</div>
             <p className="text-stone-600 mt-1">
-              Ramp to 20/day on Day 11. Focus on US/UK Fintech, Fed, Chips &amp; SaaS ($10–$20 CPM). Goal: 700–1,000/day.
+              Ramp to 20/day on Day 11. Balance US/UK Fintech &amp; Chips with Cricket, Entertainment &amp; Web Stories. Goal: 900–1,300/day.
             </p>
           </div>
           <div className="p-2.5 rounded-lg border border-stone-200 bg-white">
             <div className="font-bold text-stone-900">Week 3 (Days 15–21)</div>
             <p className="text-stone-600 mt-1">
-              Run 48h GA4+GSC optimizer for Tier-1 pos 8–20 queries; post during US/UK peak (6:30 PM–3:30 AM IST). Goal: 1,200–1,800/day.
+              Run 48h GA4+GSC optimizer; share viral Sports/Tech stories on WhatsApp/X &amp; US/UK peaks. Goal: 1,500–2,200/day.
             </p>
           </div>
           <div className="p-2.5 rounded-lg border border-stone-200 bg-white">
             <div className="font-bold text-stone-900">Week 4 &amp; Month 2</div>
             <p className="text-stone-600 mt-1">
-              Scale to 30/day on Day 26 (1,500+/day → $200 M1). Add US/UK SaaS &amp; Fintech affiliates in M2 → 2,800+/day ($500).
+              Scale to 30/day on Day 26 (2,000+/day → $200 M1). Add SaaS/Fintech affiliates + Discover scale → 3,750+/day ($500 M2).
             </p>
           </div>
         </div>
