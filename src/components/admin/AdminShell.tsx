@@ -9,6 +9,7 @@ import {
   LogOut,
   Newspaper,
   Settings,
+  Workflow,
 } from "lucide-react";
 
 interface AdminShellProps {
@@ -39,10 +40,16 @@ export function AdminShell({
       active: pathname === "/admin",
     },
     {
+      href: "/admin/workflow",
+      label: "Automation Workflow",
+      icon: Workflow,
+      active: pathname === "/admin/workflow",
+    },
+    {
       href: "/admin/editor/new",
       label: "Add New Post",
       icon: FilePlus2,
-      active: pathname?.startsWith("/admin/editor"),
+      active: pathname === "/admin/editor/new",
     },
     {
       href: "/admin/settings",
