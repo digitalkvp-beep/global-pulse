@@ -127,6 +127,13 @@ Source URL: {story['source_url']}
     now_iso = datetime.now(timezone.utc).isoformat()
     word_count = len(content.split())
 
+    resolved_img = story.get("resolved_image") or {
+        "url": fallback_img,
+        "alt": title,
+        "caption": f"Editorial illustration for: {title}",
+        "credit": "Global Pulse AI Desk (Pending Review)",
+    }
+
     return {
         "id": f"art-{story['source_hash'][:12]}",
         "title": title,
@@ -136,10 +143,10 @@ Source URL: {story['source_url']}
         "category": category,
         "tags": [category.capitalize()],
         "featuredImage": {
-            "url": fallback_img,
-            "alt": title,
-            "caption": f"Editorial illustration for: {title}",
-            "credit": "Global Pulse AI Desk (Pending Review)",
+            "url": resolved_img.get("url", fallback_img),
+            "alt": resolved_img.get("alt") or title,
+            "caption": resolved_img.get("caption") or f"Editorial illustration for: {title}",
+            "credit": resolved_img.get("credit") or "Global Pulse",
         },
         "authorId": author_id,
         "authorSlug": author_slug,

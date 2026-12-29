@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Set
 
 import feedparser
 from bs4 import BeautifulSoup
+from image_finder import resolve_story_image
 
 
 def compute_source_hash(url: str, title: str) -> str:
@@ -64,14 +65,23 @@ def fetch_trending_stories(
             if isinstance(entry.get("source"), dict):
                 publisher = entry["source"].get("title", "")
 
+            pub_name = publisher or feed_cfg.get("name", "News Wire")
+            resolved_image = resolve_story_image(
+                headline=title,
+                source_url=link,
+                publisher=pub_name,
+                rss_entry=entry,
+            )
+
             collected.append(
                 {
                     "raw_title": title,
                     "raw_summary": summary,
                     "source_url": link,
-                    "publisher": publisher or feed_cfg.get("name", "News Wire"),
+                    "publisher": pub_name,
                     "category": feed_cfg.get("category", "trending"),
                     "source_hash": source_hash,
+                    "resolved_image": resolved_image,
                 }
             )
 
