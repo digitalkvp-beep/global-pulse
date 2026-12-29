@@ -98,6 +98,7 @@ export default async function ArticlePage({ params }: PageProps) {
 
   return (
     <div className="min-h-screen flex flex-col">
+      <link rel="amphtml" href={`${baseUrl}/amp/article/${article.slug}`} />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}

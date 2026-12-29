@@ -42,6 +42,7 @@ export default async function CategoryPage({ params }: PageProps) {
 
   return (
     <div className="min-h-screen flex flex-col">
+      <link rel="amphtml" href={`${getSiteUrl()}/amp/category/${category.slug}`} />
       <SiteHeader
         breakingArticles={breaking}
         activeCategory={category.slug}
