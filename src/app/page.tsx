@@ -4,6 +4,7 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { ArticleCard } from "@/components/ArticleCard";
 import { AdSlot } from "@/components/AdSlot";
+import { ShareButtons } from "@/components/ShareButtons";
 import { getPublishedArticles, getTickerArticles } from "@/lib/repository";
 import { buildOrganizationJsonLd, formatDisplayDate, getSiteUrl } from "@/lib/seo";
 import { CATEGORIES } from "@/types/news";
@@ -89,6 +90,11 @@ export default async function HomePage() {
                     <span>•</span>
                     <span>{featured.readingTimeMinutes} min read</span>
                   </div>
+                  <ShareButtons
+                    title={featured.title}
+                    url={`${getSiteUrl()}/article/${featured.slug}`}
+                    compact
+                  />
                 </div>
               </article>
             </div>

@@ -264,6 +264,14 @@ export default async function ArticlePage({ params }: PageProps) {
               </div>
             )}
 
+            <div className="mt-6 pt-4 border-t border-stone-200">
+              <p className="text-xs font-semibold text-stone-600 mb-1">
+                Enjoyed this dispatch? Share it on WhatsApp or X:
+              </p>
+              <ShareButtons title={article.title} url={articleUrl} />
+            </div>
+            <ShareButtons title={article.title} url={articleUrl} stickyMobile />
+
             {/* Source Attribution Block (Google News / E-E-A-T) */}
             {article.sourceUrls.length > 0 && (
               <section

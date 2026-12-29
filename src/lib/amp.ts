@@ -54,7 +54,17 @@ h1{font-family:Georgia,serif;font-size:28px;line-height:1.2;margin:0 0 10px;font
 .ftr{background:#111;color:#a8a29e;padding:24px 16px;font-size:12px;text-align:center}
 .ftr-links{display:flex;flex-wrap:wrap;justify-content:center;gap:14px;margin-bottom:12px}
 .ftr-links a{color:#e7e5e4}
+.share-row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 16px;align-items:center}
+.share-lbl{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:#57534e;margin-right:2px}
+.share-wa{display:inline-block;background:#16a34a;color:#fff;font-size:12px;font-weight:700;padding:7px 12px;border-radius:6px}
+.share-x{display:inline-block;background:#111;color:#fff;font-size:12px;font-weight:700;padding:7px 12px;border-radius:6px}
 `;
+
+function renderAmpShareRow(title: string, url: string): string {
+  const t = encodeURIComponent(title);
+  const u = encodeURIComponent(url);
+  return `<div class="share-row"><span class="share-lbl">Share</span><a class="share-wa" href="https://api.whatsapp.com/send?text=${t}%20${u}" target="_blank" rel="noopener noreferrer">WhatsApp</a><a class="share-x" href="https://twitter.com/intent/tweet?text=${t}&amp;url=${u}" target="_blank" rel="noopener noreferrer">𝕏 Share on X</a></div>`;
+}
 
 function escapeHtml(str: string): string {
   return String(str || "")
@@ -241,7 +251,9 @@ export function renderAmpArticleHtml(
             : ""
         }
       </div>
+      ${renderAmpShareRow(article.title, canonicalUrl)}
       <div class="prose">${ampBody}</div>
+      ${renderAmpShareRow(article.title, canonicalUrl)}
       ${sourcesHtml}
     </article>
     ${relatedHtml}
@@ -289,6 +301,7 @@ export function renderAmpListingHtml(params: {
           <div class="card-m">${escapeHtml(hero.authorName)} · ${escapeHtml(
         formatDisplayDate(hero.publishedAt)
       )}</div>
+          ${renderAmpShareRow(hero.title, `${baseUrl}/article/${hero.slug}`)}
         </div>
       </article>`
     : `<p>No stories published yet.</p>`;
