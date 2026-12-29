@@ -42,7 +42,7 @@ export default async function PrivacyPolicyPage() {
       <h2>3. Contact</h2>
       <p>
         For privacy inquiries, email{" "}
-        <a href="mailto:privacy@globalpulse.news">privacy@globalpulse.news</a>.
+        <a href="mailto:privacy@globalpulsedaily.co.in">privacy@globalpulsedaily.co.in</a>.
       </p>
     </TrustPageShell>
   );

@@ -412,7 +412,7 @@ export function PostEditor({ article, authors }: PostEditorProps) {
                 Live Google Search Preview
               </div>
               <div className="text-xs text-stone-600">
-                https://globalpulse.news › article › {displaySlug}
+                https://globalpulsedaily.co.in › article › {displaySlug}
               </div>
               <div className="text-lg text-[#1a0dab] font-medium leading-snug mt-0.5 line-clamp-1">
                 {displayMetaTitle}

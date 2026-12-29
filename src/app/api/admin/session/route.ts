@@ -49,7 +49,7 @@ export async function POST(req: Request) {
       }
       sessionPayload = {
         uid: "newsroom-chief-editor",
-        email: body.email || "editor@globalpulse.news",
+        email: body.email || "editor@globalpulsedaily.co.in",
         mode: "demo" as const,
         exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
       };

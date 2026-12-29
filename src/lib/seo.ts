@@ -49,7 +49,7 @@ export function buildOrganizationJsonLd() {
     contactPoint: {
       "@type": "ContactPoint",
       contactType: "editorial",
-      email: "desk@globalpulse.news",
+      email: "desk@globalpulsedaily.co.in",
       url: `${baseUrl}/contact`,
     },
   };

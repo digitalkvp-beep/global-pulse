@@ -18,17 +18,17 @@ export default async function ContactPage() {
       <ul>
         <li>
           <strong>General Newsroom:</strong>{" "}
-          <a href="mailto:desk@globalpulse.news">desk@globalpulse.news</a>
+          <a href="mailto:desk@globalpulsedaily.co.in">desk@globalpulsedaily.co.in</a>
         </li>
         <li>
           <strong>Corrections &amp; Fact-Checks:</strong>{" "}
-          <a href="mailto:corrections@globalpulse.news">
-            corrections@globalpulse.news
+          <a href="mailto:corrections@globalpulsedaily.co.in">
+            corrections@globalpulsedaily.co.in
           </a>
         </li>
         <li>
           <strong>Press &amp; Syndication:</strong>{" "}
-          <a href="mailto:press@globalpulse.news">press@globalpulse.news</a>
+          <a href="mailto:press@globalpulsedaily.co.in">press@globalpulsedaily.co.in</a>
         </li>
       </ul>
       <h2>Newsroom Mailing Address</h2>

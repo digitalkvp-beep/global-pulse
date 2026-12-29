@@ -340,7 +340,7 @@ export async function verifyFirebaseIdTokenRest(
 
     return {
       uid: payload.sub,
-      email: payload.email || "editor@globalpulse.news",
+      email: payload.email || "editor@globalpulsedaily.co.in",
     };
   } catch {
     return null;

@@ -13,7 +13,7 @@ export default function AdminLoginPage() {
   const router = useRouter();
   const firebaseReady = isFirebaseClientConfigured();
 
-  const [email, setEmail] = useState("editor@globalpulse.news");
+  const [email, setEmail] = useState("editor@globalpulsedaily.co.in");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
