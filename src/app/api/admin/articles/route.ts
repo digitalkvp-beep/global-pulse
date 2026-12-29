@@ -6,6 +6,7 @@ import {
   saveArticle,
 } from "@/lib/repository";
 import { slugify } from "@/lib/seo";
+import { evaluateSeoPassGate } from "@/lib/seo-gate";
 import type { Article, ArticleStatus } from "@/types/news";
 
 export async function GET(req: Request) {
@@ -41,6 +42,18 @@ export async function POST(req: Request) {
     }
 
     const slug = body.slug?.trim() ? slugify(body.slug) : slugify(body.title);
+    if (body.status === "published") {
+      const gate = evaluateSeoPassGate({ ...body, slug });
+      if (!gate.passed) {
+        return NextResponse.json(
+          {
+            error: `SEO/AdSense Gate failed (${gate.score}%): ${gate.reasons.join(" ")}`,
+            gate,
+          },
+          { status: 422 }
+        );
+      }
+    }
     const saved = await saveArticle({ ...body, slug });
     return NextResponse.json({ article: saved }, { status: 201 });
   } catch (err) {

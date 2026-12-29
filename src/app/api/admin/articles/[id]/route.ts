@@ -6,6 +6,7 @@ import {
   saveArticle,
 } from "@/lib/repository";
 import { slugify } from "@/lib/seo";
+import { evaluateSeoPassGate } from "@/lib/seo-gate";
 import type { Article } from "@/types/news";
 
 interface Context {
@@ -39,6 +40,19 @@ export async function PATCH(req: Request, { params }: Context) {
   try {
     const body = (await req.json()) as Partial<Article>;
     const slug = body.slug ? slugify(body.slug) : existing.slug;
+    const merged = { ...existing, ...body, slug };
+    if (merged.status === "published") {
+      const gate = evaluateSeoPassGate(merged);
+      if (!gate.passed) {
+        return NextResponse.json(
+          {
+            error: `SEO/AdSense Gate failed (${gate.score}%): ${gate.reasons.join(" ")}`,
+            gate,
+          },
+          { status: 422 }
+        );
+      }
+    }
     const saved = await saveArticle({ ...body, id, slug });
     return NextResponse.json({ article: saved });
   } catch (err) {

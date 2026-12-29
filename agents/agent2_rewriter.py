@@ -103,12 +103,15 @@ def rewrite_and_fact_check(story: Dict[str, Any]) -> Dict[str, Any]:
     author_id, author_slug, author_name, fallback_img = pool[idx]
 
     prompt = f"""
-You are a senior journalist at Global Pulse. Rewrite the following news dispatch into an original,
-value-added news article that strictly complies with Google News E-E-A-T and AdSense policies.
+You are a senior journalist at Global Pulse Daily. Rewrite the following news dispatch into an original,
+value-added news article that strictly complies with Google News E-E-A-T, SEO, and Google AdSense policies.
 
-Rules:
-- NO copy-pasting from the source. Synthesize facts in neutral, objective journalistic prose.
-- Include 2-3 clear ## subheadings and short, readable paragraphs.
+Mandatory Rules:
+- Write 350 to 500 words of original, neutral journalistic prose (NO copy-pasting from the source).
+- Include exactly 3 clear ## subheadings and short, readable paragraphs.
+- Headline must be 40-100 characters with NO external publisher suffix (do not add "- CNN", "- BBC", etc.).
+- Subtitle must be 40-150 characters; Excerpt must be 60-160 characters.
+- AdSense Safe: avoid sensationalism, graphic violence, hate, or unverified rumors.
 - Do NOT invent quotes or unverified statistics. Stick strictly to the facts provided.
 - Return JSON with keys: "title", "subtitle", "excerpt", "content" (Markdown).
 
