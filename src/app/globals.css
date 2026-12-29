@@ -82,3 +82,23 @@ body {
   font-style: italic;
   color: #374151;
 }
+
+/* Continuous Breaking News ticker animation */
+@keyframes gp-ticker-scroll {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.gp-ticker-track {
+  display: flex;
+  width: max-content;
+  animation: gp-ticker-scroll 48s linear infinite;
+}
+
+.gp-ticker-wrapper:hover .gp-ticker-track {
+  animation-play-state: paused;
+}

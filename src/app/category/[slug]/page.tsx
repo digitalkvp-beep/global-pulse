@@ -4,7 +4,7 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { ArticleCard } from "@/components/ArticleCard";
 import { AdSlot } from "@/components/AdSlot";
-import { getPublishedArticles } from "@/lib/repository";
+import { getPublishedArticles, getTickerArticles } from "@/lib/repository";
 import { CATEGORIES, type CategorySlug } from "@/types/news";
 
 export const dynamic = "force-dynamic";
@@ -35,11 +35,10 @@ export default async function CategoryPage({ params }: PageProps) {
   const category = CATEGORIES.find((c) => c.slug === slug);
   if (!category) notFound();
 
-  const [articles, allPublished] = await Promise.all([
+  const [articles, breaking] = await Promise.all([
     getPublishedArticles({ category: category.slug as CategorySlug }),
-    getPublishedArticles({ limit: 5 }),
+    getTickerArticles(10),
   ]);
-  const breaking = allPublished.filter((a) => a.isBreaking);
 
   return (
     <div className="min-h-screen flex flex-col">

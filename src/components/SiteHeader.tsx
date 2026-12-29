@@ -56,23 +56,30 @@ export function SiteHeader({
         </div>
       </div>
 
-      {/* Breaking News Ticker */}
+      {/* Breaking & Top 10 Trending News Ticker */}
       {breakingArticles.length > 0 && (
-        <div className="bg-red-700 text-white text-xs sm:text-sm">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-1.5 flex items-center gap-3 overflow-x-auto no-scrollbar">
-            <span className="shrink-0 bg-white text-red-700 font-bold uppercase tracking-wider px-2 py-0.5 text-[11px] rounded-xs">
-              Breaking
+        <div className="bg-red-700 text-white text-xs sm:text-sm overflow-hidden">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-1.5 flex items-center gap-3">
+            <span className="shrink-0 bg-white text-red-700 font-bold uppercase tracking-wider px-2 py-0.5 text-[11px] rounded-xs z-10">
+              Breaking · Top {Math.min(10, breakingArticles.length)}
             </span>
-            <div className="flex items-center gap-6 whitespace-nowrap">
-              {breakingArticles.slice(0, 3).map((item) => (
-                <Link
-                  key={item.id}
-                  href={`/article/${item.slug}`}
-                  className="hover:underline font-medium"
-                >
-                  {item.title}
-                </Link>
-              ))}
+            <div className="gp-ticker-wrapper relative flex-1 overflow-hidden">
+              <div className="gp-ticker-track items-center gap-6 whitespace-nowrap">
+                {[...breakingArticles.slice(0, 10), ...breakingArticles.slice(0, 10)].map(
+                  (item, idx) => (
+                    <Link
+                      key={`${item.id}-${idx}`}
+                      href={`/article/${item.slug}`}
+                      className="inline-flex items-center gap-6 hover:underline font-medium"
+                    >
+                      <span>{item.title}</span>
+                      <span className="text-red-300 text-xs" aria-hidden="true">
+                        •
+                      </span>
+                    </Link>
+                  )
+                )}
+              </div>
             </div>
           </div>
         </div>

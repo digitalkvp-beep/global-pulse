@@ -4,7 +4,7 @@ import { Award, Mail } from "lucide-react";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { ArticleCard } from "@/components/ArticleCard";
-import { getAuthorBySlug, getPublishedArticles } from "@/lib/repository";
+import { getAuthorBySlug, getPublishedArticles, getTickerArticles } from "@/lib/repository";
 
 export const dynamic = "force-dynamic";
 
@@ -34,11 +34,10 @@ export default async function AuthorPage({ params }: PageProps) {
   const author = await getAuthorBySlug(slug);
   if (!author) notFound();
 
-  const [articles, allPublished] = await Promise.all([
+  const [articles, breaking] = await Promise.all([
     getPublishedArticles({ authorSlug: author.slug }),
-    getPublishedArticles({ limit: 5 }),
+    getTickerArticles(10),
   ]);
-  const breaking = allPublished.filter((a) => a.isBreaking);
 
   return (
     <div className="min-h-screen flex flex-col">

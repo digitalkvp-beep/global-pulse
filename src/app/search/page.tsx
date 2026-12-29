@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { ArticleCard } from "@/components/ArticleCard";
-import { getPublishedArticles } from "@/lib/repository";
+import { getPublishedArticles, getTickerArticles } from "@/lib/repository";
 
 export const dynamic = "force-dynamic";
 
@@ -18,11 +18,10 @@ interface SearchPageProps {
 
 export default async function SearchPage({ searchParams }: SearchPageProps) {
   const { q = "" } = await searchParams;
-  const [results, allPublished] = await Promise.all([
+  const [results, breaking] = await Promise.all([
     getPublishedArticles({ search: q }),
-    getPublishedArticles({ limit: 5 }),
+    getTickerArticles(10),
   ]);
-  const breaking = allPublished.filter((a) => a.isBreaking);
 
   return (
     <div className="min-h-screen flex flex-col">

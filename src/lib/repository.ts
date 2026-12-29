@@ -247,6 +247,17 @@ export async function getPublishedArticles(options?: {
   return items;
 }
 
+export async function getTickerArticles(limit = 10): Promise<Article[]> {
+  const published = await getPublishedArticles();
+  const sorted = [...published].sort((a, b) => {
+    const scoreA = (a.isBreaking ? 2 : 0) + (a.category === "trending" ? 1 : 0);
+    const scoreB = (b.isBreaking ? 2 : 0) + (b.category === "trending" ? 1 : 0);
+    if (scoreB !== scoreA) return scoreB - scoreA;
+    return (b.publishedAt || "").localeCompare(a.publishedAt || "");
+  });
+  return sorted.slice(0, limit);
+}
+
 export async function getArticleBySlug(
   slug: string,
   includeUnpublished = false

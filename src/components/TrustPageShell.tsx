@@ -1,6 +1,6 @@
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
-import { getPublishedArticles } from "@/lib/repository";
+import { getTickerArticles } from "@/lib/repository";
 
 interface TrustPageShellProps {
   title: string;
@@ -13,8 +13,7 @@ export async function TrustPageShell({
   eyebrow,
   children,
 }: TrustPageShellProps) {
-  const published = await getPublishedArticles({ limit: 5 });
-  const breaking = published.filter((a) => a.isBreaking);
+  const breaking = await getTickerArticles(10);
 
   return (
     <div className="min-h-screen flex flex-col">

@@ -4,7 +4,7 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { ArticleCard } from "@/components/ArticleCard";
 import { AdSlot } from "@/components/AdSlot";
-import { getPublishedArticles } from "@/lib/repository";
+import { getPublishedArticles, getTickerArticles } from "@/lib/repository";
 import { buildOrganizationJsonLd, formatDisplayDate, getSiteUrl } from "@/lib/seo";
 import { CATEGORIES } from "@/types/news";
 
@@ -17,9 +17,11 @@ export const metadata: Metadata = {
 };
 
 export default async function HomePage() {
-  const articles = await getPublishedArticles();
+  const [articles, breaking] = await Promise.all([
+    getPublishedArticles(),
+    getTickerArticles(10),
+  ]);
   const orgJsonLd = buildOrganizationJsonLd();
-  const breaking = articles.filter((a) => a.isBreaking);
   const featured = articles.find((a) => a.isFeatured) ?? articles[0];
   const latestSidebar = articles
     .filter((a) => a.id !== featured?.id)

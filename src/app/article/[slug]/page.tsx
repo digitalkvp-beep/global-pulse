@@ -11,8 +11,8 @@ import { ShareButtons } from "@/components/ShareButtons";
 import {
   getArticleBySlug,
   getAuthorBySlug,
-  getPublishedArticles,
   getRelatedArticles,
+  getTickerArticles,
 } from "@/lib/repository";
 import {
   SITE_NAME,
@@ -80,13 +80,11 @@ export default async function ArticlePage({ params }: PageProps) {
   const article = await getArticleBySlug(slug);
   if (!article) notFound();
 
-  const [author, related, allPublished] = await Promise.all([
+  const [author, related, breaking] = await Promise.all([
     getAuthorBySlug(article.authorSlug),
     getRelatedArticles(article, 3),
-    getPublishedArticles({ limit: 5 }),
+    getTickerArticles(10),
   ]);
-
-  const breaking = allPublished.filter((a) => a.isBreaking);
   const htmlContent = await marked.parse(article.content, { async: true });
   const jsonLd = buildNewsArticleJsonLd(article, author);
   const baseUrl = getSiteUrl();
