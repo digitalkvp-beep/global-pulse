@@ -22,7 +22,7 @@ import {
   Sparkles,
   Target,
   TrendingUp,
-  Users,
+  Trophy,
 } from "lucide-react";
 import type { AnalyticsPayload, TimeSeriesPoint } from "@/lib/analytics";
 
@@ -786,26 +786,96 @@ export function AnalyticsDashboardClient({ initialData }: AnalyticsDashboardClie
         {/* Authors & Monetization */}
         <div className="space-y-4">
           <div className="bg-white rounded-xl p-5 border border-stone-200 shadow-sm">
-            <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2 mb-3">
-              <Users className="w-4 h-4 text-red-600" />
-              Author Leaderboard
-            </h2>
-            <div className="space-y-2.5">
-              {data.breakdowns.byAuthor.slice(0, 8).map((auth) => (
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
+                <Trophy className="w-4 h-4 text-amber-500" />
+                Top Authors &amp; Revenue Targets
+              </h2>
+              <span className="text-[11px] font-semibold text-stone-500">
+                Goal: $20/author
+              </span>
+            </div>
+
+            {/* Top 1, 2, 3 Podium */}
+            {data.breakdowns.byAuthor.length > 0 && (
+              <div className="grid grid-cols-3 gap-2 mb-4">
+                {data.breakdowns.byAuthor.slice(0, 3).map((top, i) => {
+                  const badgeColors = [
+                    "bg-amber-50 border-amber-300 text-amber-900",
+                    "bg-stone-100 border-stone-300 text-stone-800",
+                    "bg-orange-50 border-orange-200 text-orange-900",
+                  ];
+                  const labels = ["Top 1", "Top 2", "Top 3"];
+                  return (
+                    <div
+                      key={top.authorSlug}
+                      className={`p-2 rounded-lg border text-center ${badgeColors[i]}`}
+                    >
+                      <div className="text-[10px] font-extrabold uppercase tracking-wider">
+                        {labels[i]}
+                      </div>
+                      <div className="text-[11px] font-bold truncate mt-0.5">
+                        {top.authorName.split(" ")[0]}
+                      </div>
+                      <div className="text-xs font-extrabold mt-0.5">
+                        ${top.estimatedRevenueUsd.toFixed(2)}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="space-y-3">
+              {data.breakdowns.byAuthor.slice(0, 10).map((auth) => (
                 <div
                   key={auth.authorSlug}
-                  className="flex items-center justify-between text-xs border-b border-stone-100 pb-2 last:border-0"
+                  className="text-xs border-b border-stone-100 pb-2.5 last:border-0 space-y-1.5"
                 >
-                  <div>
-                    <div className="font-semibold text-stone-900">
-                      {auth.authorName}
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-[10px] font-bold shrink-0 ${
+                          auth.rank === 1
+                            ? "bg-amber-400 text-stone-950"
+                            : auth.rank === 2
+                            ? "bg-stone-300 text-stone-900"
+                            : auth.rank === 3
+                            ? "bg-orange-300 text-stone-950"
+                            : "bg-stone-100 text-stone-600"
+                        }`}
+                      >
+                        {auth.rank}
+                      </span>
+                      <div className="min-w-0">
+                        <Link
+                          href={`/author/${auth.authorSlug}`}
+                          target="_blank"
+                          className="font-semibold text-stone-900 hover:text-red-700 truncate block"
+                        >
+                          {auth.authorName}
+                        </Link>
+                        <div className="text-[10px] text-stone-400">
+                          {auth.articles} posts · {auth.views.toLocaleString()} views
+                        </div>
+                      </div>
                     </div>
-                    <div className="text-[11px] text-stone-400">
-                      {auth.articles} published
+                    <div className="text-right shrink-0">
+                      <div className="font-bold text-emerald-700">
+                        ${auth.estimatedRevenueUsd.toFixed(2)}
+                      </div>
+                      <div className="text-[10px] text-stone-400">
+                        / ${auth.monthlyTargetUsd}
+                      </div>
                     </div>
                   </div>
-                  <div className="font-bold text-stone-800">
-                    {auth.views.toLocaleString()} views
+                  <div className="w-full h-1.5 bg-stone-100 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${
+                        auth.rank <= 3 ? "bg-amber-500" : "bg-stone-700"
+                      }`}
+                      style={{ width: `${Math.max(4, auth.targetProgressPct)}%` }}
+                    />
                   </div>
                 </div>
               ))}

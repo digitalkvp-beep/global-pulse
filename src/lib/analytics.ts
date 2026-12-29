@@ -43,7 +43,16 @@ export interface AnalyticsPayload {
   };
   breakdowns: {
     byCategory: Array<{ category: string; articles: number; views: number; sharePct: number }>;
-    byAuthor: Array<{ authorName: string; authorSlug: string; articles: number; views: number }>;
+    byAuthor: Array<{
+      rank: number;
+      authorName: string;
+      authorSlug: string;
+      articles: number;
+      views: number;
+      estimatedRevenueUsd: number;
+      monthlyTargetUsd: number;
+      targetProgressPct: number;
+    }>;
     byCountry: Array<{ country: string; views: number; sharePct: number }>;
     byCity: Array<{ city: string; country: string; views: number; sharePct: number }>;
     byDevice: Array<{ device: string; views: number }>;
@@ -408,7 +417,22 @@ export async function getAnalyticsData(): Promise<AnalyticsPayload> {
     }))
     .sort((a, b) => b.views - a.views);
 
-  const byAuthor = Array.from(authorMap.values()).sort((a, b) => b.views - a.views);
+  const AUTHOR_TARGET_USD = 20;
+  const byAuthor = Array.from(authorMap.values())
+    .sort((a, b) => b.views - a.views)
+    .map((auth, idx) => {
+      const estimatedRevenueUsd = Math.round(((auth.views / 1000) * 2.5) * 100) / 100;
+      return {
+        ...auth,
+        rank: idx + 1,
+        estimatedRevenueUsd,
+        monthlyTargetUsd: AUTHOR_TARGET_USD,
+        targetProgressPct: Math.min(
+          100,
+          Math.round((estimatedRevenueUsd / AUTHOR_TARGET_USD) * 100)
+        ),
+      };
+    });
 
   // Country, City, Device, Referrer breakdowns (from view_events last 60d)
   const totalGeoViews = Math.max(1, events60d.length);
