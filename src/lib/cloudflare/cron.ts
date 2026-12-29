@@ -1,0 +1,492 @@
+import { evaluateSeoPassGate, getDailyPublishSchedule } from "@/lib/seo-gate";
+import { slugify } from "@/lib/seo";
+import type { D1Database } from "@/lib/cloudflare/d1";
+import type {
+  Article,
+  AutomationSettings,
+  CategorySlug,
+  FeedSource,
+  WebStory,
+} from "@/types/news";
+
+export interface CronEnv {
+  DB?: D1Database;
+  GEMINI_API_KEY?: string;
+  OPENAI_API_KEY?: string;
+}
+
+const NICHE_AUTHORS: Record<
+  CategorySlug,
+  Array<{ id: string; slug: string; name: string; fallbackImg: string }>
+> = {
+  politics: [
+    { id: "author-elena-vance", slug: "elena-vance", name: "Elena Vance", fallbackImg: "/images/hero-summit.jpg" },
+    { id: "author-arjun-mehta", slug: "arjun-mehta", name: "Arjun Mehta", fallbackImg: "/images/hero-summit.jpg" },
+  ],
+  world: [
+    { id: "author-arjun-mehta", slug: "arjun-mehta", name: "Arjun Mehta", fallbackImg: "/images/hero-summit.jpg" },
+    { id: "author-elena-vance", slug: "elena-vance", name: "Elena Vance", fallbackImg: "/images/hero-summit.jpg" },
+  ],
+  tech: [
+    { id: "author-marcus-chen", slug: "marcus-chen", name: "Marcus Chen", fallbackImg: "/images/tech-chips.jpg" },
+    { id: "author-ananya-rao", slug: "ananya-rao", name: "Ananya Rao", fallbackImg: "/images/tech-chips.jpg" },
+  ],
+  business: [
+    { id: "author-priya-nair", slug: "priya-nair", name: "Priya Nair", fallbackImg: "/images/markets-finance.jpg" },
+    { id: "author-vikram-kulkarni", slug: "vikram-kulkarni", name: "Vikram Kulkarni", fallbackImg: "/images/markets-finance.jpg" },
+  ],
+  sports: [
+    { id: "author-david-okafor", slug: "david-okafor", name: "David Okafor", fallbackImg: "/images/hero-summit.jpg" },
+    { id: "author-rohan-verma", slug: "rohan-verma", name: "Rohan Verma", fallbackImg: "/images/hero-summit.jpg" },
+  ],
+  science: [
+    { id: "author-meera-subramanian", slug: "meera-subramanian", name: "Dr. Meera Subramanian", fallbackImg: "/images/tech-chips.jpg" },
+  ],
+  trending: [
+    { id: "author-sofia-alvarez", slug: "sofia-alvarez", name: "Sofia Alvarez", fallbackImg: "/images/hero-summit.jpg" },
+  ],
+};
+
+function decodeXmlEntities(str: string): string {
+  return str
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function stripPublisherSuffix(title: string): string {
+  return title.replace(/\s+[-|–—]\s+[^-|–—]{2,50}$/, "").trim() || title.trim();
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, 24);
+}
+
+interface ParsedRssItem {
+  title: string;
+  link: string;
+  summary: string;
+  publisher: string;
+  mediaUrl?: string;
+}
+
+function parseRssItems(xml: string): ParsedRssItem[] {
+  const items: ParsedRssItem[] = [];
+  const itemMatches = xml.match(/<item\b[\s\S]*?<\/item>/gi) || [];
+
+  for (const block of itemMatches.slice(0, 10)) {
+    const rawTitle = (block.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "").trim();
+    const link = decodeXmlEntities(
+      block.match(/<link\b[^>]*>([\s\S]*?)<\/link>/i)?.[1] || ""
+    );
+    const desc = decodeXmlEntities(
+      block.match(/<description\b[^>]*>([\s\S]*?)<\/description>/i)?.[1] || ""
+    );
+    const source = decodeXmlEntities(
+      block.match(/<source\b[^>]*>([\s\S]*?)<\/source>/i)?.[1] || ""
+    );
+    const mediaUrl =
+      block.match(/<(?:media:content|enclosure)\b[^>]*\burl=["']([^"']+)["']/i)?.[1];
+
+    const title = stripPublisherSuffix(decodeXmlEntities(rawTitle));
+    if (!title || !link) continue;
+    items.push({
+      title,
+      link,
+      summary: desc,
+      publisher: source || "News Wire",
+      mediaUrl,
+    });
+  }
+  return items;
+}
+
+async function resolveWikiCommonsImage(
+  headline: string,
+  fallbackUrl: string
+): Promise<{ url: string; alt: string; caption: string; credit: string }> {
+  const properNouns = headline.match(/\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2}\b/g) || [];
+  for (const entity of properNouns.slice(0, 4)) {
+    if (entity.length < 5) continue;
+    try {
+      const resp = await fetch(
+        `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(entity)}`,
+        { headers: { "User-Agent": "GlobalPulseBot/1.0" } }
+      );
+      if (!resp.ok) continue;
+      const data = (await resp.json()) as {
+        type?: string;
+        title?: string;
+        originalimage?: { source?: string };
+        thumbnail?: { source?: string };
+      };
+      if (data.type === "disambiguation") continue;
+      const img = data.originalimage?.source || data.thumbnail?.source || "";
+      if (img.includes("/wikipedia/commons/")) {
+        const pageTitle = data.title || entity;
+        return {
+          url: img,
+          alt: `${pageTitle} — ${headline}`,
+          caption: headline,
+          credit: `Wikimedia Commons / ${pageTitle}`,
+        };
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return {
+    url: fallbackUrl,
+    alt: headline,
+    caption: `Editorial illustration for: ${headline}`,
+    credit: "Global Pulse Editorial",
+  };
+}
+
+async function rewriteWithAi(
+  item: ParsedRssItem,
+  env: CronEnv
+): Promise<{ title?: string; subtitle?: string; excerpt?: string; content?: string } | null> {
+  const prompt = `You are a senior journalist at Global Pulse Daily. Rewrite the following news dispatch into an original, value-added news article that strictly complies with Google News E-E-A-T, SEO, and Google AdSense policies.
+
+Mandatory Rules:
+- Write 350 to 500 words of original, neutral journalistic prose (NO copy-pasting from the source).
+- Include exactly 3 clear ## subheadings and short, readable paragraphs.
+- Headline must be 40-100 characters with NO external publisher suffix (do not add "- CNN", "- BBC", etc.).
+- Subtitle must be 40-150 characters; Excerpt must be 60-160 characters.
+- AdSense Safe: avoid sensationalism, graphic violence, hate, or unverified rumors.
+- Return JSON with keys: "title", "subtitle", "excerpt", "content" (Markdown).
+
+Source Title: ${item.title}
+Source Publisher: ${item.publisher}
+Source Summary: ${item.summary}
+Source URL: ${item.link}`;
+
+  try {
+    if (env.GEMINI_API_KEY) {
+      const key = env.GEMINI_API_KEY;
+      const isVertex = key.startsWith("AQ.");
+      const url = isVertex
+        ? `https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=${key}`
+        : "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (!isVertex) headers["x-goog-api-key"] = key;
+
+      const resp = await fetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          contents: isVertex
+            ? [{ role: "user", parts: [{ text: prompt }] }]
+            : [{ parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.3, responseMimeType: "application/json" },
+        }),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const raw = data.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (raw) return JSON.parse(raw);
+      }
+    } else if (env.OPENAI_API_KEY) {
+      const resp = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: "gpt-4o-mini",
+          temperature: 0.3,
+          response_format: { type: "json_object" },
+          messages: [
+            { role: "system", content: "You are a senior wire editor. Return valid JSON only." },
+            { role: "user", content: prompt },
+          ],
+        }),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+        const raw = data.choices?.[0]?.message?.content;
+        if (raw) return JSON.parse(raw);
+      }
+    }
+  } catch {
+    // Fallback below
+  }
+  return null;
+}
+
+export async function runHourlyAutomation(env: CronEnv): Promise<{
+  fetched: number;
+  published: number;
+  drafts: number;
+  webStories: number;
+}> {
+  const db = env.DB;
+  if (!db) return { fetched: 0, published: 0, drafts: 0, webStories: 0 };
+
+  const todayPrefix = new Date().toISOString().slice(0, 10);
+
+  const [feedsRes, settingsRow, hashesRes, pubTodayRow, wsTodayRow, pubListRes] =
+    await Promise.all([
+      db.prepare("SELECT * FROM feed_sources WHERE enabled = 1").all<Record<string, unknown>>(),
+      db.prepare("SELECT * FROM settings WHERE id = 'default' LIMIT 1").first<Record<string, unknown>>(),
+      db.prepare("SELECT sourceHash FROM articles WHERE sourceHash IS NOT NULL").all<{ sourceHash: string }>(),
+      db.prepare("SELECT COUNT(*) as cnt FROM articles WHERE status = 'published' AND publishedAt LIKE ?").bind(`${todayPrefix}%`).first<{ cnt: number }>(),
+      db.prepare("SELECT COUNT(*) as cnt FROM web_stories WHERE status = 'published' AND publishedAt LIKE ?").bind(`${todayPrefix}%`).first<{ cnt: number }>(),
+      db.prepare("SELECT title, slug, category FROM articles WHERE status = 'published' ORDER BY publishedAt DESC LIMIT 30").all<{ title: string; slug: string; category: string }>(),
+    ]);
+
+  const feeds: FeedSource[] = feedsRes.results.map((r) => ({
+    id: String(r.id),
+    name: String(r.name),
+    url: String(r.url),
+    category: r.category as CategorySlug,
+    enabled: true,
+  }));
+
+  const settings: AutomationSettings = settingsRow
+    ? {
+        id: "default",
+        keywords: JSON.parse(String(settingsRow.keywords || "[]")),
+        excludedKeywords: JSON.parse(String(settingsRow.excludedKeywords || "[]")),
+        maxArticlesPerRun: Number(settingsRow.maxArticlesPerRun || 5),
+        defaultAuthorId: String(settingsRow.defaultAuthorId || "author-marcus-chen"),
+        autoGenerateSeo: Boolean(settingsRow.autoGenerateSeo),
+        updatedAt: String(settingsRow.updatedAt || ""),
+      }
+    : {
+        id: "default",
+        keywords: [],
+        excludedKeywords: ["sponsored", "casino", "betting", "celebrity gossip"],
+        maxArticlesPerRun: 5,
+        defaultAuthorId: "author-marcus-chen",
+        autoGenerateSeo: true,
+        updatedAt: new Date().toISOString(),
+      };
+
+  const existingHashes = new Set(hashesRes.results.map((r) => r.sourceHash));
+  let publishedToday = Number(pubTodayRow?.cnt ?? 0);
+  let webStoriesToday = Number(wsTodayRow?.cnt ?? 0);
+  const schedule = getDailyPublishSchedule(settings.rampStartDate);
+  const blocked = settings.excludedKeywords.map((k) => k.toLowerCase());
+
+  let fetched = 0;
+  let publishedCount = 0;
+  let draftCount = 0;
+  let wsCount = 0;
+
+  const candidates: Array<{ item: ParsedRssItem; category: CategorySlug; hash: string }> = [];
+
+  for (const feed of feeds) {
+    if (candidates.length >= settings.maxArticlesPerRun) break;
+    try {
+      const resp = await fetch(feed.url, {
+        headers: { "User-Agent": "GlobalPulseBot/1.0" },
+      });
+      if (!resp.ok) continue;
+      const xml = await resp.text();
+      for (const item of parseRssItems(xml)) {
+        const blob = `${item.title} ${item.summary}`.toLowerCase();
+        if (blocked.some((b) => blob.includes(b))) continue;
+        const normUrl = item.link.toLowerCase().split("?")[0];
+        const hash = await sha256Hex(`${normUrl}::${item.title.toLowerCase()}`);
+        if (existingHashes.has(hash)) continue;
+        existingHashes.add(hash);
+        candidates.push({ item, category: feed.category, hash });
+        if (candidates.length >= settings.maxArticlesPerRun) break;
+      }
+    } catch {
+      // Skip unreachable feed
+    }
+  }
+
+  fetched = candidates.length;
+
+  for (const { item, category, hash } of candidates) {
+    const pool = NICHE_AUTHORS[category] || NICHE_AUTHORS.trending;
+    const authorIdx = parseInt(hash.slice(0, 4), 16) % pool.length;
+    const author = pool[authorIdx];
+
+    const ai = await rewriteWithAi(item, env);
+    const title = stripPublisherSuffix(ai?.title || item.title);
+    const subtitle =
+      ai?.subtitle ||
+      (item.summary ? item.summary.slice(0, 160) : `Developing report from ${item.publisher}.`);
+    const excerpt = ai?.excerpt || subtitle;
+    const content =
+      ai?.content ||
+      `${subtitle}\n\n## Key Developments\n\nAccording to reporting from ${item.publisher}, officials and analysts are monitoring this development closely.\n\n## Context & Outlook\n\nEditors should verify primary institutional statements before publishing.`;
+
+    const featuredImage = item.mediaUrl
+      ? { url: item.mediaUrl, alt: title, caption: `Photo via ${item.publisher}`, credit: item.publisher }
+      : await resolveWikiCommonsImage(title, author.fallbackImg);
+
+    const slug = slugify(title);
+    const tags = [category.charAt(0).toUpperCase() + category.slice(1)];
+    for (const w of title.split(/\s+/)) {
+      const cleanW = w.replace(/[^a-zA-Z0-9]/g, "");
+      if (cleanW.length >= 4 && !tags.includes(cleanW)) tags.push(cleanW);
+      if (tags.length >= 4) break;
+    }
+
+    const internalLinks = pubListRes.results
+      .filter((p) => p.category === category && p.slug !== slug)
+      .slice(0, 2)
+      .map((p) => ({ title: p.title, slug: p.slug }));
+
+    const nowIso = new Date().toISOString();
+    const article: Article = {
+      id: `art-${hash.slice(0, 12)}`,
+      title,
+      subtitle,
+      slug,
+      content,
+      excerpt,
+      category,
+      tags,
+      featuredImage,
+      authorId: author.id,
+      authorSlug: author.slug,
+      authorName: author.name,
+      status: "draft",
+      isBreaking: false,
+      isFeatured: false,
+      publishedAt: nowIso,
+      updatedAt: nowIso,
+      createdAt: nowIso,
+      sourceUrls: [{ title: item.title, url: item.link, publisher: item.publisher }],
+      sourceHash: hash,
+      seo: {
+        metaTitle: title.length > 60 ? `${title.slice(0, 57).trim()}...` : title,
+        metaDescription: excerpt.length > 160 ? `${excerpt.slice(0, 157).trim()}...` : excerpt,
+        focusKeyword: tags.slice(1, 3).join(" ").toLowerCase() || category,
+        internalLinks,
+      },
+      readingTimeMinutes: Math.max(1, Math.round(content.split(/\s+/).length / 220)),
+      aiGenerated: true,
+      views: 0,
+    };
+
+    const gate = evaluateSeoPassGate(article);
+    const canPublish = gate.passed && publishedToday < schedule.dailyArticleLimit;
+    article.status = canPublish ? "published" : "draft";
+    if (canPublish) {
+      publishedToday++;
+      publishedCount++;
+    } else {
+      draftCount++;
+    }
+
+    await db
+      .prepare(
+        `INSERT INTO articles (
+          id, title, subtitle, slug, content, excerpt, category, tags,
+          featuredImage, authorId, authorSlug, authorName, status,
+          isBreaking, isFeatured, publishedAt, updatedAt, createdAt,
+          scheduledFor, sourceUrls, sourceHash, seo, readingTimeMinutes, aiGenerated, views
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, NULL, ?, ?, ?, ?, 1, 0)
+        ON CONFLICT(id) DO NOTHING`
+      )
+      .bind(
+        article.id,
+        article.title,
+        article.subtitle,
+        article.slug,
+        article.content,
+        article.excerpt,
+        article.category,
+        JSON.stringify(article.tags),
+        JSON.stringify(article.featuredImage),
+        article.authorId,
+        article.authorSlug,
+        article.authorName,
+        article.status,
+        article.publishedAt,
+        article.updatedAt,
+        article.createdAt,
+        JSON.stringify(article.sourceUrls),
+        article.sourceHash,
+        JSON.stringify(article.seo),
+        article.readingTimeMinutes
+      )
+      .run();
+
+    // Agent 4: Auto-create up to 5 Web Stories/day
+    if (webStoriesToday < schedule.dailyWebStoryLimit) {
+      const ws: WebStory = {
+        id: `ws-${article.id}`,
+        slug: article.slug,
+        title: article.title,
+        coverImage: article.featuredImage.url,
+        category: article.category,
+        authorName: article.authorName,
+        authorSlug: article.authorSlug,
+        articleSlug: article.status === "published" ? article.slug : undefined,
+        slides: [
+          {
+            headline: article.title,
+            text: article.subtitle.slice(0, 180),
+            imageUrl: article.featuredImage.url,
+            credit: article.featuredImage.credit,
+          },
+          {
+            headline: "Key Takeaway",
+            text: article.excerpt.slice(0, 180),
+            imageUrl: article.featuredImage.url,
+            credit: article.authorName,
+          },
+          {
+            headline: "Read Full Report",
+            text: `By ${article.authorName} · Tap below for full coverage.`,
+            imageUrl: article.featuredImage.url,
+            credit: "Global Pulse Daily",
+          },
+        ],
+        status: "published",
+        publishedAt: nowIso,
+        views: 0,
+      };
+
+      await db
+        .prepare(
+          `INSERT INTO web_stories (id, slug, title, coverImage, category, authorName, authorSlug, articleSlug, slides, status, publishedAt, views)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, 0)
+           ON CONFLICT(id) DO NOTHING`
+        )
+        .bind(
+          ws.id,
+          ws.slug,
+          ws.title,
+          ws.coverImage,
+          ws.category,
+          ws.authorName,
+          ws.authorSlug,
+          ws.articleSlug ?? null,
+          JSON.stringify(ws.slides),
+          ws.publishedAt
+        )
+        .run();
+
+      webStoriesToday++;
+      wsCount++;
+    }
+  }
+
+  return { fetched, published: publishedCount, drafts: draftCount, webStories: wsCount };
+}
