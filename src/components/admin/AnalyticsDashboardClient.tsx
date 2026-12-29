@@ -1,0 +1,660 @@
+"use client";
+
+import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
+import {
+  Activity,
+  ArrowDownRight,
+  ArrowUpRight,
+  BarChart3,
+  Clock,
+  ExternalLink,
+  Eye,
+  FileText,
+  Globe,
+  Layers,
+  Pause,
+  Play,
+  RefreshCw,
+  Smartphone,
+  Sparkles,
+  TrendingUp,
+  Users,
+} from "lucide-react";
+import type { AnalyticsPayload, TimeSeriesPoint } from "@/lib/analytics";
+
+interface AnalyticsDashboardClientProps {
+  initialData: AnalyticsPayload;
+}
+
+type GrowthRange = "daily" | "weekly" | "monthly";
+
+function formatPct(pct: number | null): { text: string; positive: boolean; neutral: boolean } {
+  if (pct === null || pct === 0) {
+    return { text: "0.0%", positive: true, neutral: true };
+  }
+  const sign = pct > 0 ? "+" : "";
+  return {
+    text: `${sign}${pct.toFixed(1)}%`,
+    positive: pct > 0,
+    neutral: false,
+  };
+}
+
+function formatRelativeTime(iso: string): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  return `${Math.floor(diffHr / 24)}d ago`;
+}
+
+export function AnalyticsDashboardClient({ initialData }: AnalyticsDashboardClientProps) {
+  const [data, setData] = useState<AnalyticsPayload>(initialData);
+  const [range, setRange] = useState<GrowthRange>("daily");
+  const [liveEnabled, setLiveEnabled] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const refreshData = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const res = await fetch("/api/admin/analytics", { cache: "no-store" });
+      if (res.ok) {
+        const json = (await res.json()) as AnalyticsPayload;
+        setData(json);
+      }
+    } catch {
+      // Ignore transient network errors
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!liveEnabled) return;
+    const timer = setInterval(() => {
+      refreshData();
+    }, 10000);
+    return () => clearInterval(timer);
+  }, [liveEnabled, refreshData]);
+
+  const activeSeries: TimeSeriesPoint[] =
+    range === "daily"
+      ? data.growth.dailySeries
+      : range === "weekly"
+      ? data.growth.weeklySeries
+      : data.growth.monthlySeries;
+
+  const maxSeriesViews = Math.max(1, ...activeSeries.map((p) => p.views));
+  const maxMinuteViews = Math.max(1, ...data.realtime.perMinuteSeries.map((m) => m.views));
+
+  const dayBadge = formatPct(data.growth.dailyGrowthPct);
+  const weekBadge = formatPct(data.growth.weeklyGrowthPct);
+  const monthBadge = formatPct(data.growth.monthlyGrowthPct);
+
+  const totalDeviceViews = Math.max(
+    1,
+    data.breakdowns.byDevice.reduce((acc, d) => acc + d.views, 0)
+  );
+  const totalReferrerViews = Math.max(
+    1,
+    data.breakdowns.byReferrer.reduce((acc, r) => acc + r.views, 0)
+  );
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <h1 className="font-serif text-2xl font-bold text-stone-900">
+              Analytics &amp; Live Growth
+            </h1>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  liveEnabled ? "bg-emerald-500 animate-pulse" : "bg-stone-400"
+                }`}
+              />
+              {liveEnabled ? "LIVE (10s)" : "PAUSED"}
+            </span>
+          </div>
+          <p className="text-xs text-stone-500 mt-1">
+            Real-time reader pulse, Day / Week / Month growth, traffic sources, categories, authors, and top articles.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setLiveEnabled((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer"
+          >
+            {liveEnabled ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            {liveEnabled ? "Pause Live" : "Resume Live"}
+          </button>
+          <button
+            onClick={refreshData}
+            disabled={refreshing}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stone-900 text-white text-xs font-semibold hover:bg-stone-800 disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
+            Refresh Now
+          </button>
+        </div>
+      </div>
+
+      {/* Live Realtime Section */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="lg:col-span-2 bg-[#14181c] text-white rounded-xl p-5 border border-stone-800 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-2">
+              <Activity className="w-4 h-4 text-emerald-400" />
+              <h2 className="text-sm font-bold tracking-wide uppercase text-stone-200">
+                Realtime Views (Last 30 Minutes)
+              </h2>
+            </div>
+            <div className="flex items-center gap-4 text-xs">
+              <div>
+                <span className="text-stone-400">5m:</span>{" "}
+                <span className="font-bold text-emerald-400">{data.realtime.viewsLast5Min}</span>
+              </div>
+              <div>
+                <span className="text-stone-400">30m:</span>{" "}
+                <span className="font-bold text-white">{data.realtime.viewsLast30Min}</span>
+              </div>
+              <div>
+                <span className="text-stone-400">60m:</span>{" "}
+                <span className="font-bold text-stone-200">{data.realtime.viewsLast60Min}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="h-32 flex items-end gap-1 pt-2">
+            {data.realtime.perMinuteSeries.map((pt) => {
+              const heightPct = Math.max(4, Math.round((pt.views / maxMinuteViews) * 100));
+              return (
+                <div
+                  key={pt.minute}
+                  className="flex-1 flex flex-col items-center justify-end h-full group relative"
+                >
+                  <div
+                    style={{ height: `${pt.views > 0 ? heightPct : 4}%` }}
+                    className={`w-full rounded-t transition-all ${
+                      pt.views > 0
+                        ? "bg-emerald-400 group-hover:bg-emerald-300"
+                        : "bg-stone-800"
+                    }`}
+                  />
+                  <div className="hidden group-hover:block absolute -top-7 bg-stone-950 text-white text-[10px] px-1.5 py-0.5 rounded whitespace-nowrap border border-stone-700 z-10">
+                    {pt.minute} UTC: {pt.views} views
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="flex justify-between text-[10px] text-stone-500 mt-2">
+            <span>30m ago</span>
+            <span>15m ago</span>
+            <span>Now (UTC)</span>
+          </div>
+        </div>
+
+        {/* Live Reader Activity Feed */}
+        <div className="bg-white rounded-xl p-5 border border-stone-200 shadow-sm flex flex-col">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
+              <Clock className="w-4 h-4 text-red-600" />
+              Live Reader Feed
+            </h2>
+            <span className="text-[11px] text-stone-400">Latest 20</span>
+          </div>
+          {data.realtime.recentEvents.length === 0 ? (
+            <div className="flex-1 flex items-center justify-center text-xs text-stone-400 text-center py-8">
+              Waiting for live page views. Every new article visit appears here within 10s.
+            </div>
+          ) : (
+            <div className="space-y-2.5 max-h-44 overflow-y-auto pr-1">
+              {data.realtime.recentEvents.map((ev, idx) => (
+                <div
+                  key={`${ev.slug}-${ev.viewedAt}-${idx}`}
+                  className="text-xs border-b border-stone-100 pb-2 last:border-0"
+                >
+                  <div className="font-medium text-stone-900 line-clamp-1">
+                    {ev.title}
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-stone-500 mt-0.5">
+                    <span>
+                      {ev.country} · {ev.device} · {ev.referrer}
+                    </span>
+                    <span className="text-emerald-700 font-medium">
+                      {formatRelativeTime(ev.viewedAt)}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Day / Weekly / Monthly Growth KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Daily Growth */}
+        <div className="bg-white rounded-xl p-4 border border-stone-200 shadow-sm">
+          <div className="flex items-center justify-between text-xs text-stone-500 font-medium">
+            <span>Today&apos;s Views (Day)</span>
+            <span
+              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[11px] font-bold ${
+                dayBadge.neutral
+                  ? "bg-stone-100 text-stone-600"
+                  : dayBadge.positive
+                  ? "bg-emerald-50 text-emerald-700"
+                  : "bg-red-50 text-red-700"
+              }`}
+            >
+              {!dayBadge.neutral &&
+                (dayBadge.positive ? (
+                  <ArrowUpRight className="w-3 h-3" />
+                ) : (
+                  <ArrowDownRight className="w-3 h-3" />
+                ))}
+              {dayBadge.text}
+            </span>
+          </div>
+          <div className="text-2xl font-bold text-stone-900 mt-2">
+            {data.growth.todayViews.toLocaleString()}
+          </div>
+          <div className="text-[11px] text-stone-400 mt-1">
+            Yesterday: {data.growth.yesterdayViews.toLocaleString()} views
+          </div>
+        </div>
+
+        {/* Weekly Growth */}
+        <div className="bg-white rounded-xl p-4 border border-stone-200 shadow-sm">
+          <div className="flex items-center justify-between text-xs text-stone-500 font-medium">
+            <span>Last 7 Days (Weekly)</span>
+            <span
+              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[11px] font-bold ${
+                weekBadge.neutral
+                  ? "bg-stone-100 text-stone-600"
+                  : weekBadge.positive
+                  ? "bg-emerald-50 text-emerald-700"
+                  : "bg-red-50 text-red-700"
+              }`}
+            >
+              {!weekBadge.neutral &&
+                (weekBadge.positive ? (
+                  <ArrowUpRight className="w-3 h-3" />
+                ) : (
+                  <ArrowDownRight className="w-3 h-3" />
+                ))}
+              {weekBadge.text}
+            </span>
+          </div>
+          <div className="text-2xl font-bold text-stone-900 mt-2">
+            {data.growth.last7DaysViews.toLocaleString()}
+          </div>
+          <div className="text-[11px] text-stone-400 mt-1">
+            Prev 7 days: {data.growth.prev7DaysViews.toLocaleString()} views
+          </div>
+        </div>
+
+        {/* Monthly Growth */}
+        <div className="bg-white rounded-xl p-4 border border-stone-200 shadow-sm">
+          <div className="flex items-center justify-between text-xs text-stone-500 font-medium">
+            <span>Last 30 Days (Monthly)</span>
+            <span
+              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[11px] font-bold ${
+                monthBadge.neutral
+                  ? "bg-stone-100 text-stone-600"
+                  : monthBadge.positive
+                  ? "bg-emerald-50 text-emerald-700"
+                  : "bg-red-50 text-red-700"
+              }`}
+            >
+              {!monthBadge.neutral &&
+                (monthBadge.positive ? (
+                  <ArrowUpRight className="w-3 h-3" />
+                ) : (
+                  <ArrowDownRight className="w-3 h-3" />
+                ))}
+              {monthBadge.text}
+            </span>
+          </div>
+          <div className="text-2xl font-bold text-stone-900 mt-2">
+            {data.growth.last30DaysViews.toLocaleString()}
+          </div>
+          <div className="text-[11px] text-stone-400 mt-1">
+            Prev 30 days: {data.growth.prev30DaysViews.toLocaleString()} views
+          </div>
+        </div>
+
+        {/* All-Time Views & Content */}
+        <div className="bg-white rounded-xl p-4 border border-stone-200 shadow-sm">
+          <div className="flex items-center justify-between text-xs text-stone-500 font-medium">
+            <span>All-Time Article Views</span>
+            <Eye className="w-4 h-4 text-red-600" />
+          </div>
+          <div className="text-2xl font-bold text-stone-900 mt-2">
+            {data.summary.totalAllTimeViews.toLocaleString()}
+          </div>
+          <div className="text-[11px] text-stone-400 mt-1">
+            Avg {data.summary.avgViewsPerArticle} views/article ·{" "}
+            {data.summary.totalPublishedArticles} live
+          </div>
+        </div>
+      </div>
+
+      {/* Interactive Daily / Weekly / Monthly Growth Chart */}
+      <div className="bg-white rounded-xl p-5 border border-stone-200 shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
+          <div>
+            <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-red-600" />
+              Traffic &amp; Publishing Growth
+            </h2>
+            <p className="text-xs text-stone-500 mt-0.5">
+              Hover any bar to see exact views and articles published.
+            </p>
+          </div>
+          <div className="inline-flex rounded-lg bg-stone-100 p-1 text-xs font-semibold">
+            {(
+              [
+                { id: "daily", label: "Daily (30d)" },
+                { id: "weekly", label: "Weekly (12w)" },
+                { id: "monthly", label: "Monthly (6m)" },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setRange(tab.id)}
+                className={`px-3 py-1.5 rounded-md transition-colors cursor-pointer ${
+                  range === tab.id
+                    ? "bg-white text-stone-900 shadow-sm"
+                    : "text-stone-600 hover:text-stone-900"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="h-52 flex items-end gap-1.5 pt-4 border-b border-stone-200 pb-2">
+          {activeSeries.map((pt) => {
+            const pct = Math.max(3, Math.round((pt.views / maxSeriesViews) * 100));
+            return (
+              <div
+                key={pt.key}
+                className="flex-1 flex flex-col items-center justify-end h-full group relative"
+              >
+                <div
+                  style={{ height: `${pt.views > 0 ? pct : 3}%` }}
+                  className={`w-full rounded-t transition-all ${
+                    pt.views > 0
+                      ? "bg-red-600 group-hover:bg-red-500"
+                      : "bg-stone-200"
+                  }`}
+                />
+                <div className="hidden group-hover:block absolute -top-11 bg-stone-900 text-white text-[10px] px-2 py-1 rounded shadow whitespace-nowrap z-20">
+                  <div className="font-bold">{pt.label}</div>
+                  <div>
+                    {pt.views} views · {pt.articlesPublished} posts
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div className="flex justify-between text-[10px] text-stone-400 mt-2">
+          <span>{activeSeries[0]?.label}</span>
+          <span>{activeSeries[Math.floor(activeSeries.length / 2)]?.label}</span>
+          <span>{activeSeries[activeSeries.length - 1]?.label}</span>
+        </div>
+      </div>
+
+      {/* Category, Traffic Sources, Devices & Countries */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* Category Performance */}
+        <div className="bg-white rounded-xl p-5 border border-stone-200 shadow-sm">
+          <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2 mb-4">
+            <Layers className="w-4 h-4 text-red-600" />
+            Category Performance
+          </h2>
+          <div className="space-y-3">
+            {data.breakdowns.byCategory.map((cat) => (
+              <div key={cat.category} className="space-y-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold capitalize text-stone-800">
+                    {cat.category}
+                  </span>
+                  <span className="text-stone-500">
+                    {cat.views.toLocaleString()} views · {cat.articles} posts
+                  </span>
+                </div>
+                <div className="w-full h-2 bg-stone-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-red-600 rounded-full"
+                    style={{ width: `${Math.max(4, cat.sharePct)}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Traffic Sources */}
+        <div className="bg-white rounded-xl p-5 border border-stone-200 shadow-sm">
+          <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2 mb-4">
+            <BarChart3 className="w-4 h-4 text-red-600" />
+            Traffic Sources (60d)
+          </h2>
+          {data.breakdowns.byReferrer.length === 0 ? (
+            <p className="text-xs text-stone-400 py-6 text-center">
+              Traffic source breakdown populates as new visits are recorded.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {data.breakdowns.byReferrer.map((ref) => {
+                const share = Math.round((ref.views / totalReferrerViews) * 100);
+                return (
+                  <div key={ref.source} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-stone-800">
+                        {ref.source}
+                      </span>
+                      <span className="text-stone-500">
+                        {ref.views.toLocaleString()} ({share}%)
+                      </span>
+                    </div>
+                    <div className="w-full h-2 bg-stone-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-stone-800 rounded-full"
+                        style={{ width: `${Math.max(4, share)}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Devices & Countries */}
+        <div className="bg-white rounded-xl p-5 border border-stone-200 shadow-sm space-y-5">
+          <div>
+            <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2 mb-3">
+              <Smartphone className="w-4 h-4 text-red-600" />
+              Devices (60d)
+            </h2>
+            {data.breakdowns.byDevice.length === 0 ? (
+              <p className="text-xs text-stone-400">No device events yet.</p>
+            ) : (
+              <div className="grid grid-cols-3 gap-2">
+                {data.breakdowns.byDevice.map((dev) => {
+                  const pct = Math.round((dev.views / totalDeviceViews) * 100);
+                  return (
+                    <div
+                      key={dev.device}
+                      className="p-2.5 rounded-lg bg-stone-50 border border-stone-200 text-center"
+                    >
+                      <div className="text-xs font-semibold text-stone-700">
+                        {dev.device}
+                      </div>
+                      <div className="text-base font-bold text-stone-900 mt-0.5">
+                        {pct}%
+                      </div>
+                      <div className="text-[10px] text-stone-400">
+                        {dev.views} views
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2 mb-2.5">
+              <Globe className="w-4 h-4 text-red-600" />
+              Top Countries (60d)
+            </h2>
+            {data.breakdowns.byCountry.length === 0 ? (
+              <p className="text-xs text-stone-400">No country events yet.</p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {data.breakdowns.byCountry.map((c) => (
+                  <span
+                    key={c.country}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stone-100 text-xs font-medium text-stone-800"
+                  >
+                    <span className="font-bold">{c.country}</span>
+                    <span className="text-stone-500">{c.views}</span>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Top Performing Articles & Author Leaderboard */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="lg:col-span-2 bg-white rounded-xl p-5 border border-stone-200 shadow-sm">
+          <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2 mb-4">
+            <FileText className="w-4 h-4 text-red-600" />
+            Top Performing Articles
+          </h2>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-left text-stone-400 border-b border-stone-200">
+                  <th className="pb-2 font-semibold">Headline</th>
+                  <th className="pb-2 font-semibold">Category</th>
+                  <th className="pb-2 font-semibold">Author</th>
+                  <th className="pb-2 font-semibold text-right">Views</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-100">
+                {data.topArticles.map((art) => (
+                  <tr key={art.id} className="hover:bg-stone-50">
+                    <td className="py-2.5 pr-3">
+                      <Link
+                        href={`/article/${art.slug}`}
+                        target="_blank"
+                        className="font-medium text-stone-900 hover:text-red-700 inline-flex items-center gap-1"
+                      >
+                        <span className="line-clamp-1">{art.title}</span>
+                        <ExternalLink className="w-3 h-3 shrink-0 text-stone-400" />
+                      </Link>
+                    </td>
+                    <td className="py-2.5 pr-3 capitalize text-stone-600">
+                      {art.category}
+                    </td>
+                    <td className="py-2.5 pr-3 text-stone-600">
+                      {art.authorName}
+                    </td>
+                    <td className="py-2.5 text-right font-bold text-stone-900">
+                      {art.views.toLocaleString()}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Authors & Monetization */}
+        <div className="space-y-4">
+          <div className="bg-white rounded-xl p-5 border border-stone-200 shadow-sm">
+            <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2 mb-3">
+              <Users className="w-4 h-4 text-red-600" />
+              Author Leaderboard
+            </h2>
+            <div className="space-y-2.5">
+              {data.breakdowns.byAuthor.slice(0, 8).map((auth) => (
+                <div
+                  key={auth.authorSlug}
+                  className="flex items-center justify-between text-xs border-b border-stone-100 pb-2 last:border-0"
+                >
+                  <div>
+                    <div className="font-semibold text-stone-900">
+                      {auth.authorName}
+                    </div>
+                    <div className="text-[11px] text-stone-400">
+                      {auth.articles} published
+                    </div>
+                  </div>
+                  <div className="font-bold text-stone-800">
+                    {auth.views.toLocaleString()} views
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-xl p-5 border border-stone-200 shadow-sm">
+            <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2 mb-3">
+              <Sparkles className="w-4 h-4 text-red-600" />
+              Content &amp; Monetization Stack
+            </h2>
+            <div className="space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-stone-500">Web Stories</span>
+                <span className="font-bold text-stone-900">
+                  {data.summary.totalWebStories} ({data.summary.totalWebStoryViews} views)
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-stone-500">Draft Queue</span>
+                <span className="font-bold text-stone-900">
+                  {data.summary.totalDrafts} pending
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-stone-500">GA4 Property</span>
+                <span className="font-mono font-semibold text-emerald-700">
+                  {data.summary.ga4PropertyId}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-stone-500">Google Tag</span>
+                <span className="font-mono font-semibold text-emerald-700">
+                  {data.summary.gtmId}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-stone-500">AdSense</span>
+                <span className="font-mono font-semibold text-emerald-700">
+                  {data.summary.adsenseClientId}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

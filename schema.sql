@@ -81,3 +81,17 @@ CREATE TABLE IF NOT EXISTS web_stories (
 );
 
 CREATE INDEX IF NOT EXISTS idx_web_stories_published ON web_stories(status, publishedAt DESC);
+
+CREATE TABLE IF NOT EXISTS view_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT NOT NULL,
+  title TEXT,
+  category TEXT,
+  country TEXT,
+  device TEXT,
+  referrer TEXT,
+  viewedAt TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_view_events_viewedAt ON view_events(viewedAt DESC);
+CREATE INDEX IF NOT EXISTS idx_view_events_slug ON view_events(slug, viewedAt DESC);

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  BarChart3,
   ExternalLink,
   FilePlus2,
   LayoutDashboard,
@@ -38,6 +39,12 @@ export function AdminShell({
       label: "Dashboard & Queue",
       icon: LayoutDashboard,
       active: pathname === "/admin",
+    },
+    {
+      href: "/admin/analytics",
+      label: "Analytics & Live",
+      icon: BarChart3,
+      active: pathname === "/admin/analytics",
     },
     {
       href: "/admin/workflow",

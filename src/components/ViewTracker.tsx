@@ -13,10 +13,12 @@ export function ViewTracker({ slug }: { slug: string }) {
       // Ignore sessionStorage restrictions
     }
 
+    const referrer = typeof document !== "undefined" ? document.referrer || "" : "";
+
     fetch("/api/views", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ slug }),
+      body: JSON.stringify({ slug, referrer }),
       keepalive: true,
     }).catch(() => {});
   }, [slug]);
