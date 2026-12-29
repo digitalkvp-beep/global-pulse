@@ -103,6 +103,7 @@ export interface Article {
   seo: ArticleSEO;
   readingTimeMinutes: number;
   aiGenerated?: boolean;
+  views?: number;
 }
 
 export interface Author {
@@ -143,4 +144,5 @@ export interface DashboardStats {
   published: number;
   scheduled: number;
   categories: number;
+  totalViews: number;
 }

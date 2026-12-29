@@ -4,12 +4,13 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowUpDown,
   Bot,
   CalendarClock,
   CheckCircle2,
   Edit3,
+  Eye,
   FileText,
-  FolderTree,
   Trash2,
 } from "lucide-react";
 import type { Article, ArticleStatus, DashboardStats } from "@/types/news";
@@ -27,12 +28,17 @@ export function AdminDashboardClient({
   const [articles, setArticles] = useState<Article[]>(initialArticles);
   const [stats, setStats] = useState<DashboardStats>(initialStats);
   const [activeTab, setActiveTab] = useState<"all" | ArticleStatus>("draft");
+  const [sortByViews, setSortByViews] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const filtered =
+  const filteredBase =
     activeTab === "all"
       ? articles
       : articles.filter((a) => a.status === activeTab);
+
+  const filtered = sortByViews
+    ? [...filteredBase].sort((a, b) => (b.views ?? 0) - (a.views ?? 0))
+    : filteredBase;
 
   async function refreshData() {
     const res = await fetch("/api/admin/articles");
@@ -81,6 +87,12 @@ export function AdminDashboardClient({
 
   const statCards = [
     {
+      label: "Total Article Views",
+      value: (stats.totalViews ?? 0).toLocaleString(),
+      icon: Eye,
+      accent: "text-red-700 bg-red-50 border-red-200",
+    },
+    {
       label: "Drafts (AI Review Queue)",
       value: stats.drafts,
       icon: FileText,
@@ -98,23 +110,17 @@ export function AdminDashboardClient({
       icon: CalendarClock,
       accent: "text-blue-700 bg-blue-50 border-blue-200",
     },
-    {
-      label: "Total Categories",
-      value: stats.categories,
-      icon: FolderTree,
-      accent: "text-stone-700 bg-stone-50 border-stone-200",
-    },
   ];
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="font-serif text-2xl sm:text-3xl font-bold text-stone-950">
-          Newsroom Overview
+          Newsroom Overview &amp; Analytics
         </h1>
         <p className="text-sm text-stone-500 mt-1">
-          Review AI-generated drafts before publication, manage live stories,
-          and monitor editorial throughput.
+          Track article views, review AI-generated drafts before publication,
+          and manage live stories.
         </p>
       </div>
 
@@ -143,10 +149,10 @@ export function AdminDashboardClient({
         })}
       </div>
 
-      {/* Filter Tabs */}
+      {/* Filter Tabs + Sort by Views */}
       <div className="bg-white border border-stone-200 rounded-lg overflow-hidden">
         <div className="px-5 py-3 border-b border-stone-200 flex flex-wrap items-center justify-between gap-3 bg-stone-50">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {(
               [
                 { key: "draft", label: `Drafts Review Queue (${stats.drafts})` },
@@ -168,6 +174,19 @@ export function AdminDashboardClient({
               </button>
             ))}
           </div>
+
+          <button
+            type="button"
+            onClick={() => setSortByViews((s) => !s)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold border transition-colors cursor-pointer ${
+              sortByViews
+                ? "bg-red-700 text-white border-red-700"
+                : "bg-white text-stone-700 border-stone-300 hover:bg-stone-100"
+            }`}
+          >
+            <ArrowUpDown className="w-3.5 h-3.5" />
+            {sortByViews ? "Sorted: Most Viewed" : "Sort by Views"}
+          </button>
         </div>
 
         {/* Articles Table */}
@@ -178,6 +197,7 @@ export function AdminDashboardClient({
                 <th className="py-3 px-5 font-semibold">Headline</th>
                 <th className="py-3 px-4 font-semibold">Category</th>
                 <th className="py-3 px-4 font-semibold">Author</th>
+                <th className="py-3 px-4 font-semibold">Views</th>
                 <th className="py-3 px-4 font-semibold">Status</th>
                 <th className="py-3 px-5 font-semibold text-right">Actions</th>
               </tr>
@@ -186,7 +206,7 @@ export function AdminDashboardClient({
               {filtered.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={5}
+                    colSpan={6}
                     className="py-10 text-center text-stone-500 text-sm"
                   >
                     No articles in this queue.
@@ -220,6 +240,12 @@ export function AdminDashboardClient({
                     </td>
                     <td className="py-3.5 px-4 text-stone-700">
                       {article.authorName}
+                    </td>
+                    <td className="py-3.5 px-4 font-semibold text-stone-800 whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Eye className="w-3.5 h-3.5 text-stone-400" />
+                        {(article.views ?? 0).toLocaleString()}
+                      </span>
                     </td>
                     <td className="py-3.5 px-4">
                       <span

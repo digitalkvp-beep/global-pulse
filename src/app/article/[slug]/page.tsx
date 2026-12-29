@@ -8,6 +8,7 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { AdSlot } from "@/components/AdSlot";
 import { ArticleCard } from "@/components/ArticleCard";
 import { ShareButtons } from "@/components/ShareButtons";
+import { ViewTracker } from "@/components/ViewTracker";
 import {
   getArticleBySlug,
   getAuthorBySlug,
@@ -105,6 +106,7 @@ export default async function ArticlePage({ params }: PageProps) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
       />
+      <ViewTracker slug={article.slug} />
 
       <SiteHeader
         breakingArticles={breaking}

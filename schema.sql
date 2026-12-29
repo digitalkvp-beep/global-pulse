@@ -37,7 +37,8 @@ CREATE TABLE IF NOT EXISTS articles (
   sourceHash TEXT,
   seo TEXT NOT NULL, -- JSON object
   readingTimeMinutes INTEGER NOT NULL DEFAULT 3,
-  aiGenerated INTEGER NOT NULL DEFAULT 0
+  aiGenerated INTEGER NOT NULL DEFAULT 0,
+  views INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_articles_status_published ON articles(status, publishedAt DESC);

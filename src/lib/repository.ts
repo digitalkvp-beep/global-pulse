@@ -101,6 +101,7 @@ function parseD1Article(row: Record<string, unknown>): Article {
     seo: JSON.parse(String(row.seo || "{}")),
     readingTimeMinutes: Number(row.readingTimeMinutes || 3),
     aiGenerated: Boolean(row.aiGenerated),
+    views: Number(row.views || 0),
   };
 }
 
@@ -253,9 +254,32 @@ export async function getTickerArticles(limit = 10): Promise<Article[]> {
     const scoreA = (a.isBreaking ? 2 : 0) + (a.category === "trending" ? 1 : 0);
     const scoreB = (b.isBreaking ? 2 : 0) + (b.category === "trending" ? 1 : 0);
     if (scoreB !== scoreA) return scoreB - scoreA;
+    const viewsDiff = (b.views ?? 0) - (a.views ?? 0);
+    if (viewsDiff !== 0) return viewsDiff;
     return (b.publishedAt || "").localeCompare(a.publishedAt || "");
   });
   return sorted.slice(0, limit);
+}
+
+export async function incrementArticleViews(slug: string): Promise<void> {
+  const d1 = await getD1Database();
+  if (d1) {
+    await d1
+      .prepare(
+        "UPDATE articles SET views = COALESCE(views, 0) + 1 WHERE slug = ? AND status = 'published'"
+      )
+      .bind(slug)
+      .run();
+    return;
+  }
+  const store = readLocalStore();
+  const idx = store.articles.findIndex(
+    (a) => a.slug === slug && a.status === "published"
+  );
+  if (idx >= 0) {
+    store.articles[idx].views = (store.articles[idx].views ?? 0) + 1;
+    writeLocalStore(store);
+  }
 }
 
 export async function getArticleBySlug(
@@ -582,5 +606,6 @@ export async function getDashboardStats(): Promise<DashboardStats> {
     published: all.filter((a) => a.status === "published").length,
     scheduled: all.filter((a) => a.status === "scheduled").length,
     categories: CATEGORIES.length,
+    totalViews: all.reduce((sum, a) => sum + (a.views ?? 0), 0),
   };
 }
