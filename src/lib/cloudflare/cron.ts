@@ -176,23 +176,35 @@ Source URL: ${item.link}`;
   try {
     if (env.GEMINI_API_KEY) {
       const key = env.GEMINI_API_KEY;
-      const isVertex = key.startsWith("AQ.");
-      const url = isVertex
-        ? `https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=${key}`
-        : "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (!isVertex) headers["x-goog-api-key"] = key;
+      let resp = await fetch(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": key,
+          },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0.3, responseMimeType: "application/json" },
+          }),
+        }
+      );
 
-      const resp = await fetch(url, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          contents: isVertex
-            ? [{ role: "user", parts: [{ text: prompt }] }]
-            : [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.3, responseMimeType: "application/json" },
-        }),
-      });
+      if ((resp.status === 401 || resp.status === 403) && key.startsWith("AQ.")) {
+        resp = await fetch(
+          `https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=${key}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ role: "user", parts: [{ text: prompt }] }],
+              generationConfig: { temperature: 0.3, responseMimeType: "application/json" },
+            }),
+          }
+        );
+      }
+
       if (resp.ok) {
         const data = (await resp.json()) as {
           candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;

@@ -484,10 +484,11 @@ export function WorkflowCanvas({ metrics }: { metrics: WorkflowMetrics }) {
                   Issue: AI Rewriter Key Missing on Worker
                 </div>
                 <p className="text-amber-800 leading-relaxed">
-                  Without an <code className="font-mono">AIza...</code>{" "}
-                  <code className="font-mono">GEMINI_API_KEY</code>, new RSS
-                  stories use the fallback template and are held as drafts by
-                  the SEO Pass Gate.
+                  Without a <code className="font-mono">GEMINI_API_KEY</code> (
+                  <code className="font-mono">AQ.</code> or{" "}
+                  <code className="font-mono">AIza...</code>), new RSS stories
+                  use the fallback template and are held as drafts by the SEO
+                  Pass Gate.
                 </p>
                 <p className="font-semibold text-stone-900 pt-1">
                   Solution: Create a key at aistudio.google.com/apikey and add

@@ -40,34 +40,39 @@ NICHE_AUTHORS = {
 
 
 def _call_gemini(prompt: str, api_key: str) -> str:
-    if api_key.startswith("AQ."):
-        url = (
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        "gemini-2.5-flash:generateContent"
+    )
+    headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "temperature": 0.3,
+            "responseMimeType": "application/json",
+        },
+    }
+    resp = requests.post(url, headers=headers, json=payload, timeout=45)
+
+    if resp.status_code in (401, 403) and api_key.startswith("AQ."):
+        vertex_url = (
             "https://aiplatform.googleapis.com/v1/publishers/google/models/"
             f"gemini-2.5-flash:generateContent?key={api_key}"
         )
-        headers = {"Content-Type": "application/json"}
-        payload = {
+        vertex_payload = {
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {
                 "temperature": 0.3,
                 "responseMimeType": "application/json",
             },
         }
-    else:
-        url = (
-            "https://generativelanguage.googleapis.com/v1beta/models/"
-            "gemini-2.5-flash:generateContent"
+        resp = requests.post(
+            vertex_url,
+            headers={"Content-Type": "application/json"},
+            json=vertex_payload,
+            timeout=45,
         )
-        headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
-        payload = {
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {
-                "temperature": 0.3,
-                "responseMimeType": "application/json",
-            },
-        }
 
-    resp = requests.post(url, headers=headers, json=payload, timeout=45)
     resp.raise_for_status()
     data = resp.json()
     return data["candidates"][0]["content"]["parts"][0]["text"]
