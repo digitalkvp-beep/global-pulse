@@ -1,13 +1,13 @@
 """HTTP API client for Global Pulse automation agents (Cloudflare D1 backend)."""
 
 import os
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, Optional
 
 import requests
 
 
 def is_api_configured() -> bool:
-    return Boolean(os.getenv("GLOBAL_PULSE_API_URL") and os.getenv("AGENTS_API_KEY"))
+    return bool(os.getenv("GLOBAL_PULSE_API_URL") and os.getenv("AGENTS_API_KEY"))
 
 
 def _headers() -> Dict[str, str]:
@@ -18,25 +18,39 @@ def _headers() -> Dict[str, str]:
     }
 
 
-def _endpoint() -> str:
-    base = os.getenv("GLOBAL_PULSE_API_URL", "").rstrip("/")
-    return f"{base}/api/agents"
+def _base_url() -> str:
+    return os.getenv("GLOBAL_PULSE_API_URL", "").rstrip("/")
 
 
 def fetch_agent_context() -> Optional[Dict[str, Any]]:
-    """Fetch enabled feeds, settings, existing sourceHashes, and published articles index."""
-    if not (os.getenv("GLOBAL_PULSE_API_URL") and os.getenv("AGENTS_API_KEY")):
+    """Fetch enabled feeds, settings, hashes, published index, and daily ramp limits."""
+    if not is_api_configured():
         return None
-    resp = requests.get(_endpoint(), headers=_headers(), timeout=30)
+    resp = requests.get(f"{_base_url()}/api/agents", headers=_headers(), timeout=30)
     resp.raise_for_status()
     return resp.json()
 
 
-def post_draft_article(article: Dict[str, Any]) -> str:
-    """Save an AI-generated draft to Cloudflare D1 via POST /api/agents."""
-    article["status"] = "draft"
-    article["aiGenerated"] = True
-    resp = requests.post(_endpoint(), headers=_headers(), json=article, timeout=30)
+def post_article_with_gate(article: Dict[str, Any], auto_publish: bool = True) -> Dict[str, Any]:
+    """Submit article to /api/agents where SEO Pass Gate & daily ramp cap decide published vs draft."""
+    payload = {**article, "autoPublish": auto_publish}
+    resp = requests.post(
+        f"{_base_url()}/api/agents",
+        headers=_headers(),
+        json=payload,
+        timeout=30,
+    )
     resp.raise_for_status()
-    data = resp.json()
-    return data.get("id", article["id"])
+    return resp.json()
+
+
+def post_web_story(story: Dict[str, Any]) -> Dict[str, Any]:
+    """Submit a Web Story to /api/agents/web-stories (enforces 5/day cap)."""
+    resp = requests.post(
+        f"{_base_url()}/api/agents/web-stories",
+        headers=_headers(),
+        json=story,
+        timeout=30,
+    )
+    resp.raise_for_status()
+    return resp.json()

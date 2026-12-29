@@ -23,6 +23,7 @@ import {
   type CategorySlug,
   type DashboardStats,
   type FeedSource,
+  type WebStory,
 } from "@/types/news";
 
 interface LocalStore {
@@ -608,4 +609,142 @@ export async function getDashboardStats(): Promise<DashboardStats> {
     categories: CATEGORIES.length,
     totalViews: all.reduce((sum, a) => sum + (a.views ?? 0), 0),
   };
+}
+
+export async function getPublishedCountToday(): Promise<number> {
+  const todayPrefix = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
+  const d1 = await getD1Database();
+  if (d1) {
+    const row = await d1
+      .prepare(
+        "SELECT COUNT(*) as cnt FROM articles WHERE status = 'published' AND publishedAt LIKE ?"
+      )
+      .bind(`${todayPrefix}%`)
+      .first<{ cnt: number }>();
+    return Number(row?.cnt ?? 0);
+  }
+  const all = await getPublishedArticles();
+  return all.filter((a) => (a.publishedAt || "").startsWith(todayPrefix)).length;
+}
+
+function parseD1WebStory(row: Record<string, unknown>): WebStory {
+  return {
+    id: String(row.id),
+    slug: String(row.slug),
+    title: String(row.title),
+    coverImage: String(row.coverImage),
+    category: row.category as CategorySlug,
+    authorName: String(row.authorName),
+    authorSlug: String(row.authorSlug),
+    articleSlug: row.articleSlug ? String(row.articleSlug) : undefined,
+    slides: JSON.parse(String(row.slides || "[]")),
+    status: (row.status as "published" | "draft") || "published",
+    publishedAt: String(row.publishedAt),
+    views: Number(row.views || 0),
+  };
+}
+
+export async function getWebStories(limit = 30): Promise<WebStory[]> {
+  const d1 = await getD1Database();
+  if (d1) {
+    try {
+      const { results } = await d1
+        .prepare(
+          "SELECT * FROM web_stories WHERE status = 'published' ORDER BY publishedAt DESC LIMIT ?"
+        )
+        .bind(limit)
+        .all<Record<string, unknown>>();
+      if (results.length > 0) return results.map(parseD1WebStory);
+    } catch {
+      // Table might not exist yet in older local state
+    }
+  }
+  // Auto-derive initial Web Stories from top published articles if none stored yet
+  const top = await getPublishedArticles({ limit: 5 });
+  return top.map((a) => ({
+    id: `ws-${a.id}`,
+    slug: a.slug,
+    title: a.title,
+    coverImage: a.featuredImage.url,
+    category: a.category,
+    authorName: a.authorName,
+    authorSlug: a.authorSlug,
+    articleSlug: a.slug,
+    slides: [
+      {
+        headline: a.title,
+        text: a.subtitle || a.excerpt,
+        imageUrl: a.featuredImage.url,
+        credit: a.featuredImage.credit,
+      },
+      {
+        headline: "Key Takeaway",
+        text: a.excerpt,
+        imageUrl: a.featuredImage.url,
+        credit: a.authorName,
+      },
+      {
+        headline: "Read Full Report",
+        text: `Reported by ${a.authorName} on Global Pulse.`,
+        imageUrl: a.featuredImage.url,
+        credit: "Global Pulse",
+      },
+    ],
+    status: "published",
+    publishedAt: a.publishedAt,
+    views: a.views ?? 0,
+  }));
+}
+
+export async function getWebStoryBySlug(slug: string): Promise<WebStory | null> {
+  const stories = await getWebStories(50);
+  return stories.find((s) => s.slug === slug) ?? null;
+}
+
+export async function getWebStoriesCountToday(): Promise<number> {
+  const todayPrefix = new Date().toISOString().slice(0, 10);
+  const d1 = await getD1Database();
+  if (d1) {
+    try {
+      const row = await d1
+        .prepare(
+          "SELECT COUNT(*) as cnt FROM web_stories WHERE status = 'published' AND publishedAt LIKE ?"
+        )
+        .bind(`${todayPrefix}%`)
+        .first<{ cnt: number }>();
+      return Number(row?.cnt ?? 0);
+    } catch {
+      return 0;
+    }
+  }
+  return 0;
+}
+
+export async function saveWebStory(story: WebStory): Promise<WebStory> {
+  const d1 = await getD1Database();
+  if (d1) {
+    await d1
+      .prepare(
+        `INSERT INTO web_stories (id, slug, title, coverImage, category, authorName, authorSlug, articleSlug, slides, status, publishedAt, views)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           title=excluded.title, coverImage=excluded.coverImage, slides=excluded.slides, status=excluded.status`
+      )
+      .bind(
+        story.id,
+        story.slug,
+        story.title,
+        story.coverImage,
+        story.category,
+        story.authorName,
+        story.authorSlug,
+        story.articleSlug ?? null,
+        JSON.stringify(story.slides),
+        story.status,
+        story.publishedAt,
+        story.views ?? 0
+      )
+      .run();
+  }
+  return story;
 }

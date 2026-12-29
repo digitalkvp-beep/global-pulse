@@ -136,7 +136,30 @@ export interface AutomationSettings {
   maxArticlesPerRun: number;
   defaultAuthorId: string;
   autoGenerateSeo: boolean;
+  rampStartDate?: string;
   updatedAt: string;
+}
+
+export interface WebStorySlide {
+  headline: string;
+  text: string;
+  imageUrl: string;
+  credit?: string;
+}
+
+export interface WebStory {
+  id: string;
+  slug: string;
+  title: string;
+  coverImage: string;
+  category: CategorySlug;
+  authorName: string;
+  authorSlug: string;
+  articleSlug?: string;
+  slides: WebStorySlide[];
+  status: "published" | "draft";
+  publishedAt: string;
+  views?: number;
 }
 
 export interface DashboardStats {

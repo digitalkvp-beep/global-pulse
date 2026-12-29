@@ -4,8 +4,14 @@ import {
   getAutomationSettings,
   getFeedSources,
   getPublishedArticles,
+  getPublishedCountToday,
+  getWebStoriesCountToday,
   saveArticle,
 } from "@/lib/repository";
+import {
+  evaluateSeoPassGate,
+  getDailyPublishSchedule,
+} from "@/lib/seo-gate";
 import { slugify } from "@/lib/seo";
 import type { Article } from "@/types/news";
 
@@ -21,12 +27,17 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const [feeds, settings, allArticles, published] = await Promise.all([
-    getFeedSources(),
-    getAutomationSettings(),
-    getAllArticles(),
-    getPublishedArticles({ limit: 50 }),
-  ]);
+  const [feeds, settings, allArticles, published, publishedToday, webStoriesToday] =
+    await Promise.all([
+      getFeedSources(),
+      getAutomationSettings(),
+      getAllArticles(),
+      getPublishedArticles({ limit: 50 }),
+      getPublishedCountToday(),
+      getWebStoriesCountToday(),
+    ]);
+
+  const schedule = getDailyPublishSchedule(settings.rampStartDate);
 
   const existingHashes = allArticles
     .map((a) => a.sourceHash)
@@ -44,6 +55,9 @@ export async function GET(req: Request) {
     settings,
     existingHashes,
     publishedIndex,
+    publishedToday,
+    webStoriesToday,
+    schedule,
   });
 }
 
@@ -53,7 +67,9 @@ export async function POST(req: Request) {
   }
 
   try {
-    const body = (await req.json()) as Partial<Article>;
+    const body = (await req.json()) as Partial<Article> & {
+      autoPublish?: boolean;
+    };
     if (!body.title?.trim()) {
       return NextResponse.json(
         { error: "Article title is required." },
@@ -61,17 +77,45 @@ export async function POST(req: Request) {
       );
     }
 
+    const slug = body.slug ? slugify(body.slug) : slugify(body.title);
+    const candidate: Partial<Article> = { ...body, slug };
+
+    // 1. Run strict SEO & AdSense Pass Gate
+    const gate = evaluateSeoPassGate(candidate);
+
+    // 2. Check progressive daily publish ramp cap (10/day -> 20/day -> 30/day)
+    const [settings, publishedToday] = await Promise.all([
+      getAutomationSettings(),
+      getPublishedCountToday(),
+    ]);
+    const schedule = getDailyPublishSchedule(settings.rampStartDate);
+    const underDailyCap = publishedToday < schedule.dailyArticleLimit;
+
+    const shouldPublish =
+      body.autoPublish !== false && gate.passed && underDailyCap;
+
     const saved = await saveArticle({
-      ...body,
-      slug: body.slug ? slugify(body.slug) : slugify(body.title),
-      status: "draft", // STRICT: Agents can NEVER auto-publish
+      ...candidate,
+      status: shouldPublish ? "published" : "draft",
       aiGenerated: true,
+      publishedAt: shouldPublish ? new Date().toISOString() : undefined,
     });
 
-    return NextResponse.json({ id: saved.id, article: saved }, { status: 201 });
+    return NextResponse.json(
+      {
+        id: saved.id,
+        status: saved.status,
+        gate,
+        publishedToday: shouldPublish ? publishedToday + 1 : publishedToday,
+        dailyLimit: schedule.dailyArticleLimit,
+        dayNumber: schedule.dayNumber,
+        article: saved,
+      },
+      { status: 201 }
+    );
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to save draft" },
+      { error: err instanceof Error ? err.message : "Failed to save article" },
       { status: 500 }
     );
   }

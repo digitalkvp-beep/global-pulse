@@ -64,3 +64,20 @@ CREATE TABLE IF NOT EXISTS settings (
   autoGenerateSeo INTEGER NOT NULL DEFAULT 1,
   updatedAt TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS web_stories (
+  id TEXT PRIMARY KEY,
+  slug TEXT UNIQUE NOT NULL,
+  title TEXT NOT NULL,
+  coverImage TEXT NOT NULL,
+  category TEXT NOT NULL,
+  authorName TEXT NOT NULL,
+  authorSlug TEXT NOT NULL,
+  articleSlug TEXT,
+  slides TEXT NOT NULL, -- JSON array of WebStorySlide
+  status TEXT NOT NULL DEFAULT 'published',
+  publishedAt TEXT NOT NULL,
+  views INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_web_stories_published ON web_stories(status, publishedAt DESC);

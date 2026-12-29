@@ -154,6 +154,16 @@ export function SiteHeader({
               </Link>
             );
           })}
+          <Link
+            href="/web-stories"
+            className={`px-3 py-1.5 rounded-md font-medium whitespace-nowrap transition-colors ${
+              activeCategory === "web-stories"
+                ? "bg-red-700 text-white"
+                : "text-red-700 hover:bg-red-50"
+            }`}
+          >
+            Web Stories
+          </Link>
         </div>
       </nav>
     </header>
