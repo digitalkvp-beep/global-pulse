@@ -8,6 +8,7 @@ import {
   getWebStoriesCountToday,
 } from "@/lib/repository";
 import { getDailyPublishSchedule } from "@/lib/seo-gate";
+import { getPipelineStatus } from "@/lib/pipeline-status";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { WorkflowCanvas } from "@/components/admin/WorkflowCanvas";
 
@@ -17,13 +18,14 @@ export default async function AdminWorkflowPage() {
   const session = await getAdminSession();
   if (!session) redirect("/admin/login");
 
-  const [stats, feeds, settings, publishedToday, webStoriesToday] =
+  const [stats, feeds, settings, publishedToday, webStoriesToday, liveStatus] =
     await Promise.all([
       getDashboardStats(),
       getFeedSources(),
       getAutomationSettings(),
       getPublishedCountToday(),
       getWebStoriesCountToday(),
+      getPipelineStatus(),
     ]);
 
   const schedule = getDailyPublishSchedule(settings.rampStartDate);
@@ -38,6 +40,7 @@ export default async function AdminWorkflowPage() {
   return (
     <AdminShell userEmail={session.email} authMode={session.mode}>
       <WorkflowCanvas
+        initialLiveStatus={liveStatus}
         metrics={{
           enabledFeeds: enabledFeeds.length,
           hasIndiaFeeds,

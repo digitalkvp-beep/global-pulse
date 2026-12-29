@@ -1,5 +1,6 @@
 import { evaluateSeoPassGate, getDailyPublishSchedule } from "@/lib/seo-gate";
 import { getStoredGscSnapshot, syncGscSitemaps } from "@/lib/gsc";
+import { updatePipelineStatus } from "@/lib/pipeline-status";
 import { slugify } from "@/lib/seo";
 import type { D1Database } from "@/lib/cloudflare/d1";
 import type {
@@ -316,6 +317,14 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
   let draftCount = 0;
   let wsCount = 0;
 
+  await updatePipelineStatus(db, {
+    state: "running",
+    stage: 1,
+    nodeId: "agent-fetcher",
+    label: `Stage 1: Fetching & deduplicating ${feeds.length} RSS feeds...`,
+    updatedAt: new Date().toISOString(),
+  });
+
   const candidates: Array<{ item: ParsedRssItem; category: CategorySlug; hash: string }> = [];
 
   for (const feed of feeds) {
@@ -342,6 +351,16 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
   }
 
   fetched = candidates.length;
+
+  if (candidates.length > 0) {
+    await updatePipelineStatus(db, {
+      state: "running",
+      stage: 2,
+      nodeId: "agent-rewriter",
+      label: `Stage 2: Agent 2 AI rewriting ${candidates.length} new story(s) & checking 13-Point SEO Gate...`,
+      updatedAt: new Date().toISOString(),
+    });
+  }
 
   for (const { item, category, hash } of candidates) {
     const pool = NICHE_AUTHORS[category] || NICHE_AUTHORS.trending;
@@ -727,11 +746,34 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
       : 0;
     const oneDayMs = 24 * 60 * 60 * 1000;
     if (!lastCheckMs || Date.now() - lastCheckMs >= oneDayMs) {
+      await updatePipelineStatus(db, {
+        state: "running",
+        stage: 4,
+        nodeId: "seo-distribution",
+        label: "Stage 4: Syncing Sitemaps & Google Search Console...",
+        updatedAt: new Date().toISOString(),
+      });
       await syncGscSitemaps(env.GSC_SERVICE_ACCOUNT_JSON);
     }
   } catch {
     // Non-fatal: keep cron healthy even if GSC API is temporarily unreachable
   }
+
+  const finishedIso = new Date().toISOString();
+  await updatePipelineStatus(db, {
+    state: "idle",
+    stage: 0,
+    nodeId: "cron-trigger",
+    label: "Idle — Waiting for next hourly Cron (0 * * * *)",
+    updatedAt: finishedIso,
+    lastRunAt: finishedIso,
+    lastSummary: {
+      fetched,
+      published: publishedCount,
+      drafts: draftCount,
+      webStories: wsCount,
+    },
+  });
 
   return { fetched, published: publishedCount, drafts: draftCount, webStories: wsCount };
 }

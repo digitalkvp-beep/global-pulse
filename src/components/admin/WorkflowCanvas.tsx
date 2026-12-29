@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import type { PipelineLiveStatus } from "@/lib/pipeline-status";
 import {
   Activity,
   ArrowRight,
@@ -51,10 +52,69 @@ interface WorkflowNode {
   icon: React.ComponentType<{ className?: string }>;
 }
 
-export function WorkflowCanvas({ metrics }: { metrics: WorkflowMetrics }) {
+export function WorkflowCanvas({
+  metrics,
+  initialLiveStatus,
+}: {
+  metrics: WorkflowMetrics;
+  initialLiveStatus?: PipelineLiveStatus;
+}) {
   const [selectedId, setSelectedId] = useState<string>("cron-trigger");
   const [running, setRunning] = useState(false);
   const [runResult, setRunResult] = useState<string>("");
+  const [liveStatus, setLiveStatus] = useState<PipelineLiveStatus>(
+    initialLiveStatus ?? {
+      state: "idle",
+      stage: 0,
+      nodeId: "cron-trigger",
+      label: "Idle — Waiting for next hourly Cron (0 * * * *)",
+      updatedAt: new Date().toISOString(),
+    }
+  );
+  const [secondsToNext, setSecondsToNext] = useState<number>(() => {
+    const now = new Date();
+    const next = new Date(
+      Date.UTC(
+        now.getUTCFullYear(),
+        now.getUTCMonth(),
+        now.getUTCDate(),
+        now.getUTCHours() + 1,
+        0,
+        0
+      )
+    );
+    return Math.max(0, Math.floor((next.getTime() - now.getTime()) / 1000));
+  });
+
+  useEffect(() => {
+    let active = true;
+    async function poll() {
+      try {
+        const res = await fetch("/api/admin/workflow-status", { cache: "no-store" });
+        if (!res.ok || !active) return;
+        const json = (await res.json()) as {
+          status?: PipelineLiveStatus;
+          secondsToNextCron?: number;
+        };
+        if (json.status && active) setLiveStatus(json.status);
+        if (typeof json.secondsToNextCron === "number" && active) {
+          setSecondsToNext(json.secondsToNextCron);
+        }
+      } catch {
+        // ignore
+      }
+    }
+    const intervalMs = running || liveStatus.state === "running" ? 2000 : 15000;
+    const pollTimer = setInterval(poll, intervalMs);
+    const countdownTimer = setInterval(() => {
+      setSecondsToNext((s) => (s > 0 ? s - 1 : 3600));
+    }, 1000);
+    return () => {
+      active = false;
+      clearInterval(pollTimer);
+      clearInterval(countdownTimer);
+    };
+  }, [running, liveStatus.state]);
 
   const nodes: WorkflowNode[] = [
     // Stage 1
@@ -332,6 +392,54 @@ export function WorkflowCanvas({ metrics }: { metrics: WorkflowMetrics }) {
         </button>
       </div>
 
+      {/* Live Execution Status Banner */}
+      <div
+        className={`rounded-xl border p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 ${
+          running || liveStatus.state === "running"
+            ? "bg-emerald-950 text-emerald-50 border-emerald-700"
+            : "bg-stone-900 text-stone-100 border-stone-800"
+        }`}
+      >
+        <div className="flex items-start sm:items-center gap-3">
+          <span
+            className={`mt-1 sm:mt-0 w-2.5 h-2.5 rounded-full shrink-0 ${
+              running || liveStatus.state === "running"
+                ? "bg-emerald-400 animate-ping"
+                : "bg-emerald-400"
+            }`}
+          />
+          <div>
+            <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+              {running || liveStatus.state === "running"
+                ? `LIVE EXECUTION · STAGE ${liveStatus.stage || 1}`
+                : "PIPELINE STATUS · SCHEDULED (0 * * * *)"}
+            </div>
+            <div className="text-sm font-semibold text-white mt-0.5">
+              {running && liveStatus.state !== "running"
+                ? "Starting hourly pipeline..."
+                : liveStatus.label}
+            </div>
+            {liveStatus.lastSummary && liveStatus.state === "idle" && (
+              <div className="text-[11px] text-stone-400 mt-0.5">
+                Last run: Fetched {liveStatus.lastSummary.fetched} · Published{" "}
+                {liveStatus.lastSummary.published} · Drafts{" "}
+                {liveStatus.lastSummary.drafts} · Web Stories{" "}
+                {liveStatus.lastSummary.webStories}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-4 text-xs shrink-0">
+          <div className="px-3 py-1.5 rounded-lg bg-black/30 border border-white/10">
+            <span className="text-stone-400">Next Auto-Run: </span>
+            <span className="font-mono font-bold text-white">
+              {Math.floor(secondsToNext / 60)}m {String(secondsToNext % 60).padStart(2, "0")}s
+            </span>
+          </div>
+        </div>
+      </div>
+
       {runResult && (
         <div className="p-3.5 rounded-lg bg-stone-900 text-stone-100 text-xs font-mono flex items-center gap-2">
           <Activity className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -344,17 +452,30 @@ export function WorkflowCanvas({ metrics }: { metrics: WorkflowMetrics }) {
         <div className="min-w-[980px] grid grid-cols-4 gap-4">
           {stages.map((stage, sIdx) => {
             const stageNodes = nodes.filter((n) => n.stage === stage.num);
+            const isStageRunning =
+              (running || liveStatus.state === "running") &&
+              liveStatus.stage === stage.num;
             return (
               <div
                 key={stage.num}
-                className={`rounded-xl border p-3.5 space-y-3 relative ${stage.color}`}
+                className={`rounded-xl border p-3.5 space-y-3 relative ${
+                  isStageRunning
+                    ? "ring-2 ring-emerald-500 border-emerald-500 bg-emerald-50/70"
+                    : stage.color
+                }`}
               >
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wider text-stone-800">
                     {stage.label}
                   </span>
-                  {sIdx < stages.length - 1 && (
-                    <ArrowRight className="w-4 h-4 text-stone-400" />
+                  {isStageRunning ? (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[9px] font-extrabold uppercase animate-pulse">
+                      Running
+                    </span>
+                  ) : (
+                    sIdx < stages.length - 1 && (
+                      <ArrowRight className="w-4 h-4 text-stone-400" />
+                    )
                   )}
                 </div>
 
@@ -362,13 +483,18 @@ export function WorkflowCanvas({ metrics }: { metrics: WorkflowMetrics }) {
                   {stageNodes.map((node) => {
                     const Icon = node.icon;
                     const isSelected = node.id === selectedId;
+                    const isNodeRunning =
+                      (running || liveStatus.state === "running") &&
+                      liveStatus.nodeId === node.id;
                     return (
                       <button
                         key={node.id}
                         type="button"
                         onClick={() => setSelectedId(node.id)}
                         className={`w-full text-left p-3 rounded-lg border bg-white transition-all cursor-pointer ${
-                          isSelected
+                          isNodeRunning
+                            ? "border-emerald-600 ring-2 ring-emerald-500/40 shadow-md"
+                            : isSelected
                             ? "border-stone-950 ring-2 ring-stone-900/15 shadow-sm"
                             : "border-stone-200 hover:border-stone-400"
                         }`}
@@ -395,21 +521,25 @@ export function WorkflowCanvas({ metrics }: { metrics: WorkflowMetrics }) {
                           </span>
                           <span
                             className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full font-semibold ${
-                              node.status === "active"
+                              isNodeRunning
+                                ? "bg-emerald-600 text-white animate-pulse"
+                                : node.status === "active"
                                 ? "bg-emerald-100 text-emerald-800"
                                 : node.status === "needs_key"
                                 ? "bg-amber-100 text-amber-800"
                                 : "bg-blue-100 text-blue-800"
                             }`}
                           >
-                            {node.status === "active" ? (
+                            {isNodeRunning ? (
+                              <Activity className="w-2.5 h-2.5" />
+                            ) : node.status === "active" ? (
                               <CheckCircle2 className="w-2.5 h-2.5" />
                             ) : node.status === "needs_key" ? (
                               <AlertTriangle className="w-2.5 h-2.5" />
                             ) : (
                               <Sparkles className="w-2.5 h-2.5" />
                             )}
-                            {node.badge}
+                            {isNodeRunning ? "RUNNING NOW" : node.badge}
                           </span>
                         </div>
                       </button>
