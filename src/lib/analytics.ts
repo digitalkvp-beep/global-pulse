@@ -1,5 +1,5 @@
 import { getD1Database } from "@/lib/cloudflare/d1";
-import { getAllArticles, getAllWebStories } from "@/lib/repository";
+import { getAllArticles, getWebStories } from "@/lib/repository";
 
 export interface RealtimeEvent {
   slug: string;
@@ -196,7 +196,7 @@ export async function getAnalyticsData(): Promise<AnalyticsPayload> {
   await ensureViewEventsTable();
   const [articles, webStories, d1] = await Promise.all([
     getAllArticles(),
-    getAllWebStories(),
+    getWebStories(200),
     getD1Database(),
   ]);
 
