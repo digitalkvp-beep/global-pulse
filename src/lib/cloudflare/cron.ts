@@ -609,7 +609,7 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
         slug: row.slug,
         content: row.content,
         excerpt: row.excerpt,
-        category: row.category,
+        category: row.category as Article["category"],
         tags: parsedTags,
         featuredImage: parsedImg,
         sourceUrls: parsedSources,
