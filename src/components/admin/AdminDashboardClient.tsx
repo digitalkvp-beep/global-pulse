@@ -1,0 +1,273 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  Bot,
+  CalendarClock,
+  CheckCircle2,
+  Edit3,
+  FileText,
+  FolderTree,
+  Trash2,
+} from "lucide-react";
+import type { Article, ArticleStatus, DashboardStats } from "@/types/news";
+
+interface AdminDashboardClientProps {
+  initialArticles: Article[];
+  initialStats: DashboardStats;
+}
+
+export function AdminDashboardClient({
+  initialArticles,
+  initialStats,
+}: AdminDashboardClientProps) {
+  const router = useRouter();
+  const [articles, setArticles] = useState<Article[]>(initialArticles);
+  const [stats, setStats] = useState<DashboardStats>(initialStats);
+  const [activeTab, setActiveTab] = useState<"all" | ArticleStatus>("draft");
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const filtered =
+    activeTab === "all"
+      ? articles
+      : articles.filter((a) => a.status === activeTab);
+
+  async function refreshData() {
+    const res = await fetch("/api/admin/articles");
+    if (res.ok) {
+      const data = await res.json();
+      setArticles(data.articles);
+      setStats(data.stats);
+    }
+  }
+
+  async function handlePublishNow(id: string) {
+    setBusyId(id);
+    try {
+      const res = await fetch(`/api/admin/articles/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: "published",
+          publishedAt: new Date().toISOString(),
+        }),
+      });
+      if (res.ok) {
+        await refreshData();
+        router.refresh();
+      }
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleDelete(id: string, title: string) {
+    if (!confirm(`Reject and permanently delete "${title}"?`)) return;
+    setBusyId(id);
+    try {
+      const res = await fetch(`/api/admin/articles/${id}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        await refreshData();
+        router.refresh();
+      }
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const statCards = [
+    {
+      label: "Drafts (AI Review Queue)",
+      value: stats.drafts,
+      icon: FileText,
+      accent: "text-amber-700 bg-amber-50 border-amber-200",
+    },
+    {
+      label: "Published Articles",
+      value: stats.published,
+      icon: CheckCircle2,
+      accent: "text-emerald-700 bg-emerald-50 border-emerald-200",
+    },
+    {
+      label: "Scheduled",
+      value: stats.scheduled,
+      icon: CalendarClock,
+      accent: "text-blue-700 bg-blue-50 border-blue-200",
+    },
+    {
+      label: "Total Categories",
+      value: stats.categories,
+      icon: FolderTree,
+      accent: "text-stone-700 bg-stone-50 border-stone-200",
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-stone-950">
+          Newsroom Overview
+        </h1>
+        <p className="text-sm text-stone-500 mt-1">
+          Review AI-generated drafts before publication, manage live stories,
+          and monitor editorial throughput.
+        </p>
+      </div>
+
+      {/* Overview Metric Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {statCards.map((card) => {
+          const Icon = card.icon;
+          return (
+            <div
+              key={card.label}
+              className="bg-white border border-stone-200 rounded-lg p-5 flex items-center justify-between"
+            >
+              <div>
+                <p className="text-xs font-medium text-stone-500">
+                  {card.label}
+                </p>
+                <p className="text-3xl font-bold text-stone-950 mt-1">
+                  {card.value}
+                </p>
+              </div>
+              <div className={`p-3 rounded-lg border ${card.accent}`}>
+                <Icon className="w-5 h-5" />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Filter Tabs */}
+      <div className="bg-white border border-stone-200 rounded-lg overflow-hidden">
+        <div className="px-5 py-3 border-b border-stone-200 flex flex-wrap items-center justify-between gap-3 bg-stone-50">
+          <div className="flex items-center gap-2">
+            {(
+              [
+                { key: "draft", label: `Drafts Review Queue (${stats.drafts})` },
+                { key: "published", label: `Published (${stats.published})` },
+                { key: "scheduled", label: `Scheduled (${stats.scheduled})` },
+                { key: "all", label: `All Posts (${articles.length})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.key}
+                onClick={() => setActiveTab(tab.key)}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  activeTab === tab.key
+                    ? "bg-stone-900 text-white"
+                    : "text-stone-600 hover:bg-stone-200"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Articles Table */}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-stone-200 text-xs uppercase tracking-wider text-stone-500 bg-stone-50/50">
+                <th className="py-3 px-5 font-semibold">Headline</th>
+                <th className="py-3 px-4 font-semibold">Category</th>
+                <th className="py-3 px-4 font-semibold">Author</th>
+                <th className="py-3 px-4 font-semibold">Status</th>
+                <th className="py-3 px-5 font-semibold text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-100">
+              {filtered.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={5}
+                    className="py-10 text-center text-stone-500 text-sm"
+                  >
+                    No articles in this queue.
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((article) => (
+                  <tr
+                    key={article.id}
+                    className="hover:bg-stone-50/80 transition-colors"
+                  >
+                    <td className="py-3.5 px-5 max-w-md">
+                      <Link
+                        href={`/admin/editor/${article.id}`}
+                        className="font-semibold text-stone-900 hover:text-red-700 line-clamp-1"
+                      >
+                        {article.title}
+                      </Link>
+                      <div className="flex items-center gap-2 mt-1 text-xs text-stone-500">
+                        {article.aiGenerated && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium text-[10px]">
+                            <Bot className="w-3 h-3" />
+                            AI Draft
+                          </span>
+                        )}
+                        <span className="truncate">/{article.slug}</span>
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4 capitalize text-stone-700">
+                      {article.category}
+                    </td>
+                    <td className="py-3.5 px-4 text-stone-700">
+                      {article.authorName}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded-full text-xs font-semibold capitalize ${
+                          article.status === "published"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : article.status === "draft"
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-blue-100 text-blue-800"
+                        }`}
+                      >
+                        {article.status}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-5 text-right whitespace-nowrap space-x-2">
+                      <Link
+                        href={`/admin/editor/${article.id}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-stone-300 text-xs font-medium text-stone-700 hover:bg-stone-100"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        Edit
+                      </Link>
+                      {article.status !== "published" && (
+                        <button
+                          onClick={() => handlePublishNow(article.id)}
+                          disabled={busyId === article.id}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Publish
+                        </button>
+                      )}
+                      <button
+                        onClick={() => handleDelete(article.id, article.title)}
+                        disabled={busyId === article.id}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-red-200 text-red-700 hover:bg-red-50 text-xs font-medium disabled:opacity-50 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Reject
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}

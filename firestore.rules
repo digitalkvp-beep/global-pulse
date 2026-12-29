@@ -1,0 +1,342 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Collection: articles
+// Document ID: {articleId}
+// Fields:
+//   - id: string (optional, <= 128 chars) - Document ID mirror
+//   - title: string (required, 1..220 chars) - Article headline
+//   - subtitle: string (optional, <= 500 chars) - Secondary headline
+//   - slug: string (required, 1..200 chars) - URL slug
+//   - content: string (required, <= 100000 chars) - Full article body
+//   - excerpt: string (optional, <= 1000 chars) - Short summary
+//   - category: string (required, enum: trending|politics|tech|business|sports|world|science)
+//   - tags: list (required, <= 20 items) - Topic tags
+//   - featuredImage: map (optional: url, alt, caption, credit)
+//   - authorId: string (required, 1..128 chars) - Author document ID
+//   - authorSlug: string (optional, <= 200 chars) - Denormalized author slug
+//   - authorName: string (optional, <= 120 chars) - Denormalized author name
+//   - status: string (required, enum: draft|published|scheduled|rejected)
+//   - isBreaking: bool (optional)
+//   - isFeatured: bool (optional)
+//   - publishedAt: timestamp | string (optional, string <= 64 chars)
+//   - updatedAt: timestamp | string (optional, string <= 64 chars)
+//   - createdAt: timestamp | string (optional, immutable if set, string <= 64 chars)
+//   - scheduledFor: timestamp | string (optional, string <= 64 chars)
+//   - sourceUrls: list (required, <= 20 items) - Source attribution objects
+//   - sourceHash: string (optional, <= 128 chars) - Deduplication hash
+//   - seo: map (optional: metaTitle, metaDescription, focusKeyword, internalLinks)
+//   - readingTimeMinutes: number (optional, 0..1000)
+//   - aiGenerated: bool (optional)
+//
+// Collection: authors
+// Document ID: {authorId}
+// Fields:
+//   - id: string (optional, <= 128 chars)
+//   - slug: string (required, 1..200 chars)
+//   - name: string (required, 1..120 chars)
+//   - role: string (required, 1..120 chars)
+//   - bio: string (required, <= 5000 chars)
+//   - expertise: list (optional, <= 30 items)
+//   - avatarUrl: string (optional, <= 2048 chars, valid URL or empty)
+//   - email: string (optional, <= 254 chars, valid email or empty)
+//   - twitterHandle: string (optional, <= 100 chars)
+//   - linkedinUrl: string (optional, <= 2048 chars, valid URL or empty)
+//   - credentials: string (optional, <= 1000 chars)
+//
+// Collection: feed_sources
+// Document ID: {sourceId}
+// Fields:
+//   - id: string (optional, <= 128 chars)
+//   - name: string (required, 1..200 chars)
+//   - url: string (required, 1..2048 chars, valid http/https URL)
+//   - category: string (required, enum: trending|politics|tech|business|sports|world|science)
+//   - enabled: bool (required)
+//   - lastFetchedAt: timestamp | string (optional, string <= 64 chars)
+//
+// Collection: settings
+// Document ID: {settingId} (e.g., 'default')
+// Fields:
+//   - id: string (optional, <= 128 chars)
+//   - keywords: list (optional, <= 100 items)
+//   - excludedKeywords: list (optional, <= 100 items)
+//   - maxArticlesPerRun: number (optional, 1..100)
+//   - defaultAuthorId: string (optional, <= 128 chars)
+//   - autoGenerateSeo: bool (optional)
+//   - updatedAt: timestamp | string (optional, string <= 64 chars)
+//
+// Collection: admins
+// Document ID: {userId} (Firebase Auth UID)
+// Fields: Managed exclusively via Firebase Admin SDK / Console.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.admin == true ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+        request.resource.data[field].size() >= minLen &&
+        request.resource.data[field].size() <= maxLen;
+    }
+
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+        (request.resource.data[field] is string &&
+         request.resource.data[field].size() >= minLen &&
+         request.resource.data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalBool(field) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] is bool;
+    }
+
+    function isValidOptionalTimestampOrString(field) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] is timestamp ||
+        (request.resource.data[field] is string &&
+         request.resource.data[field].size() <= 64);
+    }
+
+    function isValidList(list, maxSize) {
+      return list is list && list.size() <= maxSize;
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+        url.size() <= 2048 &&
+        (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidCategory(category) {
+      return category in [
+        'trending',
+        'politics',
+        'tech',
+        'business',
+        'sports',
+        'world',
+        'science'
+      ];
+    }
+
+    function isValidStatus(status) {
+      return status in ['draft', 'published', 'scheduled', 'rejected'];
+    }
+
+    function isValidFeaturedImage(img) {
+      return img is map &&
+        img.keys().hasOnly(['url', 'alt', 'caption', 'credit']) &&
+        (!('url' in img) || (img.url is string && img.url.size() <= 2048)) &&
+        (!('alt' in img) || (img.alt is string && img.alt.size() <= 300)) &&
+        (!('caption' in img) || (img.caption is string && img.caption.size() <= 500)) &&
+        (!('credit' in img) || (img.credit is string && img.credit.size() <= 200));
+    }
+
+    function isValidSeo(seo) {
+      return seo is map &&
+        seo.keys().hasOnly(['metaTitle', 'metaDescription', 'focusKeyword', 'internalLinks']) &&
+        (!('metaTitle' in seo) || (seo.metaTitle is string && seo.metaTitle.size() <= 200)) &&
+        (!('metaDescription' in seo) || (seo.metaDescription is string && seo.metaDescription.size() <= 500)) &&
+        (!('focusKeyword' in seo) || (seo.focusKeyword is string && seo.focusKeyword.size() <= 120)) &&
+        (!('internalLinks' in seo) || isValidList(seo.internalLinks, 20));
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidArticle(data) {
+      let allowedFields = [
+        'id', 'title', 'subtitle', 'slug', 'content', 'excerpt',
+        'category', 'tags', 'featuredImage', 'authorId', 'authorSlug',
+        'authorName', 'status', 'isBreaking', 'isFeatured',
+        'publishedAt', 'updatedAt', 'createdAt', 'scheduledFor',
+        'sourceUrls', 'sourceHash', 'seo', 'readingTimeMinutes', 'aiGenerated'
+      ];
+      let requiredFields = [
+        'title', 'slug', 'status', 'category',
+        'content', 'authorId', 'tags', 'sourceUrls'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
+        isValidOptionalString('id', 1, 128) &&
+        validStringLength('title', 1, 220) &&
+        isValidOptionalString('subtitle', 0, 500) &&
+        validStringLength('slug', 1, 200) &&
+        validStringLength('content', 0, 100000) &&
+        isValidOptionalString('excerpt', 0, 1000) &&
+        isValidCategory(data.category) &&
+        isValidList(data.tags, 20) &&
+        (!('featuredImage' in data) || isValidFeaturedImage(data.featuredImage)) &&
+        validStringLength('authorId', 1, 128) &&
+        isValidOptionalString('authorSlug', 0, 200) &&
+        isValidOptionalString('authorName', 0, 120) &&
+        isValidStatus(data.status) &&
+        isValidOptionalBool('isBreaking') &&
+        isValidOptionalBool('isFeatured') &&
+        isValidOptionalTimestampOrString('publishedAt') &&
+        isValidOptionalTimestampOrString('updatedAt') &&
+        isValidOptionalTimestampOrString('createdAt') &&
+        isValidOptionalTimestampOrString('scheduledFor') &&
+        isValidList(data.sourceUrls, 20) &&
+        isValidOptionalString('sourceHash', 0, 128) &&
+        (!('seo' in data) || isValidSeo(data.seo)) &&
+        (!('readingTimeMinutes' in data) ||
+          (data.readingTimeMinutes is number &&
+           data.readingTimeMinutes >= 0 &&
+           data.readingTimeMinutes <= 1000)) &&
+        isValidOptionalBool('aiGenerated');
+    }
+
+    function isValidAuthor(data) {
+      let allowedFields = [
+        'id', 'slug', 'name', 'role', 'bio', 'expertise',
+        'avatarUrl', 'email', 'twitterHandle', 'linkedinUrl', 'credentials'
+      ];
+      let requiredFields = ['slug', 'name', 'role', 'bio'];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
+        isValidOptionalString('id', 1, 128) &&
+        validStringLength('slug', 1, 200) &&
+        validStringLength('name', 1, 120) &&
+        validStringLength('role', 1, 120) &&
+        validStringLength('bio', 0, 5000) &&
+        (!('expertise' in data) || isValidList(data.expertise, 30)) &&
+        (!('avatarUrl' in data) || data.avatarUrl == '' || isValidUrl(data.avatarUrl)) &&
+        (!('email' in data) || data.email == '' || isValidEmail(data.email)) &&
+        isValidOptionalString('twitterHandle', 0, 100) &&
+        (!('linkedinUrl' in data) || data.linkedinUrl == '' || isValidUrl(data.linkedinUrl)) &&
+        isValidOptionalString('credentials', 0, 1000);
+    }
+
+    function isValidFeedSource(data) {
+      let allowedFields = [
+        'id', 'name', 'url', 'category', 'enabled', 'lastFetchedAt'
+      ];
+      let requiredFields = ['name', 'url', 'category', 'enabled'];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
+        isValidOptionalString('id', 1, 128) &&
+        validStringLength('name', 1, 200) &&
+        isValidUrl(data.url) &&
+        isValidCategory(data.category) &&
+        data.enabled is bool &&
+        isValidOptionalTimestampOrString('lastFetchedAt');
+    }
+
+    function isValidSettings(data) {
+      let allowedFields = [
+        'id', 'keywords', 'excludedKeywords', 'maxArticlesPerRun',
+        'defaultAuthorId', 'autoGenerateSeo', 'updatedAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+        isValidOptionalString('id', 1, 128) &&
+        (!('keywords' in data) || isValidList(data.keywords, 100)) &&
+        (!('excludedKeywords' in data) || isValidList(data.excludedKeywords, 100)) &&
+        (!('maxArticlesPerRun' in data) ||
+          (data.maxArticlesPerRun is number &&
+           data.maxArticlesPerRun >= 1 &&
+           data.maxArticlesPerRun <= 100)) &&
+        isValidOptionalString('defaultAuthorId', 0, 128) &&
+        isValidOptionalBool('autoGenerateSeo') &&
+        isValidOptionalTimestampOrString('updatedAt');
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Articles: Public read ONLY for published articles; Admins have full access
+    match /articles/{articleId} {
+      allow read: if isAdmin() || resource.data.status == 'published';
+      allow create: if isAdmin() && isValidArticle(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidArticle(request.resource.data) &&
+        (!('createdAt' in resource.data) || areImmutableFieldsUnchanged(['createdAt']));
+      allow delete: if isAdmin();
+    }
+
+    // Authors: Public read for E-E-A-T author bio pages; Admins only for writes
+    match /authors/{authorId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidAuthor(request.resource.data);
+      allow update: if isAdmin() && isValidAuthor(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Feed Sources: Admins only
+    match /feed_sources/{sourceId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidFeedSource(request.resource.data);
+      allow update: if isAdmin() && isValidFeedSource(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Automation Settings: Admins only
+    match /settings/{settingId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidSettings(request.resource.data);
+      allow update: if isAdmin() && isValidSettings(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Admins: Users can read their own admin marker doc; client writes denied
+    match /admins/{userId} {
+      allow read: if isOwner(userId);
+      allow write: if false;
+    }
+
+    // Default deny-all fallback for any other collection or subcollection
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

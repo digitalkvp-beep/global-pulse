@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "global-pulse",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2025-05-05",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "global-pulse-db",
+      "database_id": "6c529cbb-01dc-4024-a3ff-69a0a4fb85dc"
+    }
+  ],
+  "vars": {
+    "NEXT_PUBLIC_SITE_URL": "https://global-pulse.digitalkvp.workers.dev"
+  }
+}
