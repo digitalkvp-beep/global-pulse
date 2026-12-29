@@ -118,7 +118,7 @@ export function AdminShell({
             {userEmail}
           </div>
           <div className="mt-1 inline-block px-2 py-0.5 rounded bg-stone-800 text-[10px] uppercase tracking-wider text-stone-300">
-            {authMode === "firebase" ? "Firebase Auth" : "Local Demo Mode"}
+            {authMode === "firebase" ? "Firebase Auth" : "Passcode Auth"}
           </div>
           <button
             onClick={handleLogout}
