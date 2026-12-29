@@ -23,6 +23,8 @@ BLOCKED_IMAGE_PATTERNS = (
     "brand",
     "sprite",
     "placeholder",
+    "default-thumbnail",
+    "meta-default",
     "1x1",
     "pixel",
     "googleusercontent.com/s2/favicons",
@@ -83,55 +85,38 @@ def _extract_og_image(article_url: str) -> Optional[str]:
 
 
 def _extract_wikipedia_entity_image(headline: str) -> Optional[Dict[str, str]]:
-    """Search Wikipedia for a named person or primary subject in the headline and return its thumbnail."""
-    # Strip trailing publisher name (" - BBC", " - CNN", etc.)
+    """Look up exact Wikipedia page titles for proper nouns (persons/orgs/places) and return Commons photo."""
     clean_title = re.sub(r"\s+[-|–—]\s+[^-|–—]+$", "", headline).strip()
 
-    # Only search capitalized proper nouns (persons, organizations, places, products)
-    proper_nouns = re.findall(r"\b[A-Z][a-zA-Z0-9]+(?:\s+[A-Z][a-zA-Z0-9]+){1,2}\b", clean_title)
-    candidates: List[str] = proper_nouns[:3]
+    # Extract 2-3 word capitalized proper nouns (likely real persons, companies, or places)
+    proper_nouns = re.findall(r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2}\b", clean_title)
 
-    for query in candidates:
-        if len(query) < 4:
+    for entity in proper_nouns[:4]:
+        if len(entity) < 5:
             continue
         try:
-            search_resp = requests.get(
-                "https://en.wikipedia.org/w/api.php",
-                params={
-                    "action": "query",
-                    "list": "search",
-                    "srsearch": query,
-                    "srlimit": 2,
-                    "format": "json",
-                },
+            summary_resp = requests.get(
+                f"https://en.wikipedia.org/api/rest_v1/page/summary/{quote(entity)}",
                 headers={"User-Agent": USER_AGENT},
                 timeout=8,
             )
-            if search_resp.status_code != 200:
+            if summary_resp.status_code != 200:
                 continue
-            results = search_resp.json().get("query", {}).get("search", [])
-            for item in results:
-                page_title = item.get("title")
-                if not page_title:
-                    continue
-                summary_resp = requests.get(
-                    f"https://en.wikipedia.org/api/rest_v1/page/summary/{quote(page_title)}",
-                    headers={"User-Agent": USER_AGENT},
-                    timeout=8,
-                )
-                if summary_resp.status_code != 200:
-                    continue
-                data = summary_resp.json()
-                img = (
-                    data.get("originalimage", {}).get("source")
-                    or data.get("thumbnail", {}).get("source")
-                )
-                if img and _is_valid_image_url(img):
-                    return {
-                        "url": img,
-                        "credit": f"Wikimedia Commons / {page_title}",
-                        "alt": f"{page_title} — {clean_title}",
-                    }
+            data = summary_resp.json()
+            if data.get("type") == "disambiguation":
+                continue
+            img = (
+                data.get("originalimage", {}).get("source")
+                or data.get("thumbnail", {}).get("source")
+            )
+            # Only allow /wikipedia/commons/ real-world photos (skip fair-use album/game covers in /wikipedia/en/)
+            if img and "/wikipedia/commons/" in img and _is_valid_image_url(img):
+                page_title = data.get("title") or entity
+                return {
+                    "url": img,
+                    "credit": f"Wikimedia Commons / {page_title}",
+                    "alt": f"{page_title} — {clean_title}",
+                }
         except Exception:
             continue
     return None
