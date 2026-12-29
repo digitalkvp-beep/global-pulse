@@ -251,7 +251,7 @@ export function renderAmpArticleHtml(
     title: `${article.seo?.metaTitle || article.title} | ${SITE_NAME}`,
     description: article.seo?.metaDescription || article.excerpt,
     canonicalUrl,
-    jsonLd: buildNewsArticleJsonLd(article),
+    jsonLd: buildNewsArticleJsonLd(article, null),
     bodyHtml,
     activeCategory: article.category,
     breakingArticle: breaking,
