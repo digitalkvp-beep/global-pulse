@@ -8,6 +8,7 @@ import {
   Bot,
   CalendarClock,
   CheckCircle2,
+  Clock,
   Edit3,
   Eye,
   FileText,
@@ -18,6 +19,37 @@ import type { Article, ArticleStatus, DashboardStats } from "@/types/news";
 interface AdminDashboardClientProps {
   initialArticles: Article[];
   initialStats: DashboardStats;
+}
+
+function formatPostTimeIst(iso?: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return (
+    d.toLocaleString("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "2-digit",
+      month: "short",
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    }) + " IST"
+  );
+}
+
+function getNextHourlyIst(): string {
+  const now = new Date();
+  const next = new Date(
+    Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate(),
+      now.getUTCHours() + 1,
+      0,
+      0
+    )
+  );
+  return formatPostTimeIst(next.toISOString());
 }
 
 export function AdminDashboardClient({
@@ -232,6 +264,50 @@ export function AdminDashboardClient({
         </div>
       </div>
 
+      {/* Publishing Time & Hourly Schedule Section */}
+      <div className="bg-white border border-stone-200 rounded-lg p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 pb-3">
+          <div className="flex items-center gap-2">
+            <Clock className="w-4 h-4 text-red-700" />
+            <h2 className="font-serif text-lg font-bold text-stone-950">
+              Publishing Time &amp; Hourly Schedule (IST)
+            </h2>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold">
+              Auto-Post: Every Hour (:00)
+            </span>
+            <span className="px-2.5 py-1 rounded-full bg-stone-100 border border-stone-200 text-stone-800 font-semibold">
+              Next Auto-Post: {getNextHourlyIst()}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          {articles
+            .filter((a) => a.status === "published")
+            .sort((a, b) => (b.publishedAt || "").localeCompare(a.publishedAt || ""))
+            .slice(0, 4)
+            .map((art) => (
+              <Link
+                key={art.id}
+                href={`/admin/editor/${art.id}`}
+                className="p-2.5 rounded-lg border border-stone-200 bg-stone-50/70 hover:bg-stone-100 transition-colors block"
+              >
+                <div className="text-[11px] font-bold text-red-700">
+                  {formatPostTimeIst(art.publishedAt)}
+                </div>
+                <div className="text-xs font-semibold text-stone-900 line-clamp-1 mt-0.5">
+                  {art.title}
+                </div>
+                <div className="text-[10px] text-stone-500 capitalize mt-0.5">
+                  {art.category} · {art.authorName}
+                </div>
+              </Link>
+            ))}
+        </div>
+      </div>
+
       {/* Filter Tabs + Sort by Views */}
       <div className="bg-white border border-stone-200 rounded-lg overflow-hidden">
         <div className="px-5 py-3 border-b border-stone-200 flex flex-wrap items-center justify-between gap-3 bg-stone-50">
@@ -282,6 +358,7 @@ export function AdminDashboardClient({
                 <th className="py-3 px-4 font-semibold">Author</th>
                 <th className="py-3 px-4 font-semibold">Views</th>
                 <th className="py-3 px-4 font-semibold">Status</th>
+                <th className="py-3 px-4 font-semibold">Post Time (IST)</th>
                 <th className="py-3 px-5 font-semibold text-right">Actions</th>
               </tr>
             </thead>
@@ -289,7 +366,7 @@ export function AdminDashboardClient({
               {filtered.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={7}
                     className="py-10 text-center text-stone-500 text-sm"
                   >
                     No articles in this queue.
@@ -342,6 +419,24 @@ export function AdminDashboardClient({
                       >
                         {article.status}
                       </span>
+                    </td>
+                    <td className="py-3.5 px-4 text-xs text-stone-600 whitespace-nowrap">
+                      {article.status === "scheduled" && article.scheduledFor ? (
+                        <div>
+                          <div className="font-semibold text-blue-700">Scheduled</div>
+                          <div>{formatPostTimeIst(article.scheduledFor)}</div>
+                        </div>
+                      ) : article.status === "published" ? (
+                        <div>
+                          <div className="font-semibold text-emerald-700">Posted</div>
+                          <div>{formatPostTimeIst(article.publishedAt)}</div>
+                        </div>
+                      ) : (
+                        <div>
+                          <div className="font-semibold text-amber-700">Queued</div>
+                          <div>{formatPostTimeIst(article.createdAt)}</div>
+                        </div>
+                      )}
                     </td>
                     <td className="py-3.5 px-5 text-right whitespace-nowrap space-x-2">
                       <Link
