@@ -156,17 +156,28 @@ async function resolveWikiCommonsImage(
 
 async function rewriteWithAi(
   item: ParsedRssItem,
-  env: CronEnv
+  env: CronEnv,
+  retryContext?: {
+    previousTitle?: string;
+    previousContent?: string;
+    gateFailures: string[];
+  }
 ): Promise<{ title?: string; subtitle?: string; excerpt?: string; content?: string } | null> {
+  const retryBlock = retryContext?.gateFailures?.length
+    ? `\n\nCRITICAL RETRY INSTRUCTION — Your previous draft FAILED the 13-Point SEO & AdSense Gate for these exact reasons:\n${retryContext.gateFailures
+        .map((r) => `- ${r}`)
+        .join("\n")}\nFix EVERY single issue above in this rewrite. Ensure content is 350–500 words with 3 ## subheadings, excerpt is 70–155 characters, subtitle is 40–150 characters, and headline is 40–100 characters with NO publisher suffix.\nPrevious Headline: ${retryContext.previousTitle || ""}`
+    : "";
+
   const prompt = `You are a senior journalist at Global Pulse Daily. Rewrite the following news dispatch into an original, value-added news article that strictly complies with Google News E-E-A-T, SEO, and Google AdSense policies.
 
 Mandatory Rules:
 - Write 350 to 500 words of original, neutral journalistic prose (NO copy-pasting from the source).
 - Include exactly 3 clear ## subheadings and short, readable paragraphs.
 - Headline must be 40-100 characters with NO external publisher suffix (do not add "- CNN", "- BBC", etc.).
-- Subtitle must be 40-150 characters; Excerpt must be 60-160 characters.
+- Subtitle must be 40-150 characters; Excerpt must be 70-155 characters.
 - AdSense Safe: avoid sensationalism, graphic violence, hate, or unverified rumors.
-- Return JSON with keys: "title", "subtitle", "excerpt", "content" (Markdown).
+- Return JSON with keys: "title", "subtitle", "excerpt", "content" (Markdown).${retryBlock}
 
 Source Title: ${item.title}
 Source Publisher: ${item.publisher}
@@ -395,7 +406,44 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
       views: 0,
     };
 
-    const gate = evaluateSeoPassGate(article);
+    let gate = evaluateSeoPassGate(article);
+    if (!gate.passed && (env.GEMINI_API_KEY || env.OPENAI_API_KEY)) {
+      for (let attempt = 0; attempt < 2 && !gate.passed; attempt++) {
+        const retryAi = await rewriteWithAi(item, env, {
+          previousTitle: article.title,
+          previousContent: article.content,
+          gateFailures: gate.reasons,
+        });
+        if (!retryAi) break;
+
+        if (retryAi.title) {
+          article.title = stripPublisherSuffix(retryAi.title);
+          article.seo.metaTitle =
+            article.title.length > 60
+              ? `${article.title.slice(0, 57).trim()}...`
+              : article.title;
+        }
+        if (retryAi.subtitle) {
+          article.subtitle = retryAi.subtitle;
+        }
+        if (retryAi.excerpt) {
+          article.excerpt = retryAi.excerpt;
+          article.seo.metaDescription =
+            article.excerpt.length > 160
+              ? `${article.excerpt.slice(0, 157).trim()}...`
+              : article.excerpt;
+        }
+        if (retryAi.content) {
+          article.content = retryAi.content;
+          article.readingTimeMinutes = Math.max(
+            1,
+            Math.round(article.content.split(/\s+/).length / 220)
+          );
+        }
+        gate = evaluateSeoPassGate(article);
+      }
+    }
+
     const canPublish = gate.passed && publishedToday < schedule.dailyArticleLimit;
     article.status = canPublish ? "published" : "draft";
     if (canPublish) {
@@ -497,6 +545,175 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
 
       webStoriesToday++;
       wsCount++;
+    }
+  }
+
+  // Self-Healing Loop: Pick up to 2 pending drafts that failed the 13-point gate and route back to Agent 2
+  if (env.GEMINI_API_KEY || env.OPENAI_API_KEY) {
+    const draftRows = await db
+      .prepare(
+        `SELECT id, title, subtitle, slug, content, excerpt, category, tags,
+                featuredImage, sourceUrls, seo
+         FROM articles
+         WHERE status = 'draft'
+         ORDER BY updatedAt ASC
+         LIMIT 2`
+      )
+      .all<{
+        id: string;
+        title: string;
+        subtitle: string;
+        slug: string;
+        content: string;
+        excerpt: string;
+        category: string;
+        tags: string;
+        featuredImage: string;
+        sourceUrls: string;
+        seo: string;
+      }>();
+
+    for (const row of draftRows.results ?? []) {
+      let parsedTags: string[] = [];
+      let parsedSources: Array<{ title: string; url: string; publisher: string }> = [];
+      let parsedImg: { url: string; alt: string; caption: string; credit: string } = {
+        url: "",
+        alt: "",
+        caption: "",
+        credit: "",
+      };
+      let parsedSeo: {
+        metaTitle: string;
+        metaDescription: string;
+        focusKeyword: string;
+        internalLinks: Array<{ title: string; slug: string }>;
+      } = {
+        metaTitle: row.title,
+        metaDescription: row.excerpt,
+        focusKeyword: row.category,
+        internalLinks: [],
+      };
+      try {
+        parsedTags = JSON.parse(row.tags || "[]");
+        parsedSources = JSON.parse(row.sourceUrls || "[]");
+        parsedImg = JSON.parse(row.featuredImage || "{}");
+        parsedSeo = JSON.parse(row.seo || "{}");
+      } catch {
+        // ignore JSON parse issues
+      }
+
+      const draftObj: Partial<Article> = {
+        id: row.id,
+        title: row.title,
+        subtitle: row.subtitle,
+        slug: row.slug,
+        content: row.content,
+        excerpt: row.excerpt,
+        category: row.category,
+        tags: parsedTags,
+        featuredImage: parsedImg,
+        sourceUrls: parsedSources,
+        seo: parsedSeo,
+      };
+
+      let gate = evaluateSeoPassGate(draftObj);
+      if (gate.passed && publishedToday < schedule.dailyArticleLimit) {
+        const nowIso = new Date().toISOString();
+        await db
+          .prepare(
+            "UPDATE articles SET status = 'published', publishedAt = ?, updatedAt = ? WHERE id = ?"
+          )
+          .bind(nowIso, nowIso, row.id)
+          .run();
+        publishedToday++;
+        publishedCount++;
+        continue;
+      }
+
+      if (!gate.passed) {
+        const source = parsedSources[0] || {
+          title: row.title,
+          url: "https://globalpulsedaily.co.in",
+          publisher: "Global Pulse Wire",
+        };
+        const retryAi = await rewriteWithAi(
+          {
+            title: row.title,
+            link: source.url,
+            summary: row.excerpt || row.subtitle,
+            publisher: source.publisher,
+          },
+          env,
+          {
+            previousTitle: row.title,
+            previousContent: row.content,
+            gateFailures: gate.reasons,
+          }
+        );
+
+        if (retryAi) {
+          const newTitle = stripPublisherSuffix(retryAi.title || row.title);
+          const newSubtitle = retryAi.subtitle || row.subtitle;
+          const newExcerpt = retryAi.excerpt || row.excerpt || newSubtitle;
+          const newContent = retryAi.content || row.content;
+          const newMetaTitle =
+            newTitle.length > 60 ? `${newTitle.slice(0, 57).trim()}...` : newTitle;
+          const newMetaDesc =
+            newExcerpt.length > 160
+              ? `${newExcerpt.slice(0, 157).trim()}...`
+              : newExcerpt;
+          const newSeo = {
+            ...parsedSeo,
+            metaTitle: newMetaTitle,
+            metaDescription: newMetaDesc,
+          };
+          const newReadingTime = Math.max(
+            1,
+            Math.round(newContent.split(/\s+/).length / 220)
+          );
+
+          draftObj.title = newTitle;
+          draftObj.subtitle = newSubtitle;
+          draftObj.excerpt = newExcerpt;
+          draftObj.content = newContent;
+          draftObj.seo = newSeo;
+
+          gate = evaluateSeoPassGate(draftObj);
+          const nowIso = new Date().toISOString();
+          const nextStatus =
+            gate.passed && publishedToday < schedule.dailyArticleLimit
+              ? "published"
+              : "draft";
+
+          await db
+            .prepare(
+              `UPDATE articles
+               SET title = ?, subtitle = ?, excerpt = ?, content = ?,
+                   seo = ?, readingTimeMinutes = ?, status = ?, updatedAt = ?,
+                   publishedAt = CASE WHEN ? = 'published' THEN ? ELSE publishedAt END
+               WHERE id = ?`
+            )
+            .bind(
+              newTitle,
+              newSubtitle,
+              newExcerpt,
+              newContent,
+              JSON.stringify(newSeo),
+              newReadingTime,
+              nextStatus,
+              nowIso,
+              nextStatus,
+              nowIso,
+              row.id
+            )
+            .run();
+
+          if (nextStatus === "published") {
+            publishedToday++;
+            publishedCount++;
+          }
+        }
+      }
     }
   }
 

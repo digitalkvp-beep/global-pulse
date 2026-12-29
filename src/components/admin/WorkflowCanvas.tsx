@@ -157,10 +157,10 @@ export function WorkflowCanvas({ metrics }: { metrics: WorkflowMetrics }) {
       status: "active",
       badge: `${metrics.dailyArticleLimit}/day Cap`,
       description:
-        "Blocks thin (<280 words), template, or unattributed articles from going live. Enforces progressive ramp: 10/day (Days 1–10) → 20/day (Days 11–25) → 30/day (Day 26+).",
+        "Blocks thin (<280 words), template, or unattributed articles. If a post fails, its exact failure reasons are sent back to Agent 2 (AI Rewriter) for up to 2 automatic rewrites + 2 queued draft repairs/hr.",
       details: [
         "13 mandatory SEO & AdSense checks",
-        "Failing posts are held safely as Drafts",
+        "Auto-Feedback Loop: Fail → Agent 2 AI Rewrite & Update",
         `Current ramp limit: ${metrics.dailyArticleLimit} articles/day`,
       ],
       icon: ShieldCheck,
