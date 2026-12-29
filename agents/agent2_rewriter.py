@@ -8,14 +8,33 @@ from typing import Any, Dict
 import requests
 
 
-DEFAULT_AUTHORS = {
-    "politics": ("author-elena-vance", "elena-vance", "Elena Vance", "/images/hero-summit.jpg"),
-    "world": ("author-elena-vance", "elena-vance", "Elena Vance", "/images/hero-summit.jpg"),
-    "tech": ("author-marcus-chen", "marcus-chen", "Marcus Chen", "/images/tech-chips.jpg"),
-    "science": ("author-david-okafor", "david-okafor", "David Okafor", "/images/tech-chips.jpg"),
-    "business": ("author-priya-nair", "priya-nair", "Priya Nair", "/images/markets-finance.jpg"),
-    "sports": ("author-david-okafor", "david-okafor", "David Okafor", "/images/hero-summit.jpg"),
-    "trending": ("author-marcus-chen", "marcus-chen", "Marcus Chen", "/images/hero-summit.jpg"),
+NICHE_AUTHORS = {
+    "politics": [
+        ("author-elena-vance", "elena-vance", "Elena Vance", "/images/hero-summit.jpg"),
+        ("author-arjun-mehta", "arjun-mehta", "Arjun Mehta", "/images/hero-summit.jpg"),
+    ],
+    "world": [
+        ("author-arjun-mehta", "arjun-mehta", "Arjun Mehta", "/images/hero-summit.jpg"),
+        ("author-elena-vance", "elena-vance", "Elena Vance", "/images/hero-summit.jpg"),
+    ],
+    "tech": [
+        ("author-marcus-chen", "marcus-chen", "Marcus Chen", "/images/tech-chips.jpg"),
+        ("author-ananya-rao", "ananya-rao", "Ananya Rao", "/images/tech-chips.jpg"),
+    ],
+    "business": [
+        ("author-priya-nair", "priya-nair", "Priya Nair", "/images/markets-finance.jpg"),
+        ("author-vikram-kulkarni", "vikram-kulkarni", "Vikram Kulkarni", "/images/markets-finance.jpg"),
+    ],
+    "sports": [
+        ("author-david-okafor", "david-okafor", "David Okafor", "/images/hero-summit.jpg"),
+        ("author-rohan-verma", "rohan-verma", "Rohan Verma", "/images/hero-summit.jpg"),
+    ],
+    "science": [
+        ("author-meera-subramanian", "meera-subramanian", "Dr. Meera Subramanian", "/images/tech-chips.jpg"),
+    ],
+    "trending": [
+        ("author-sofia-alvarez", "sofia-alvarez", "Sofia Alvarez", "/images/hero-summit.jpg"),
+    ],
 }
 
 
@@ -78,9 +97,9 @@ def _call_openai(prompt: str, api_key: str) -> str:
 def rewrite_and_fact_check(story: Dict[str, Any]) -> Dict[str, Any]:
     """Rewrite a fetched story into an original, neutral draft (status='draft')."""
     category = story.get("category", "trending")
-    author_id, author_slug, author_name, fallback_img = DEFAULT_AUTHORS.get(
-        category, DEFAULT_AUTHORS["trending"]
-    )
+    pool = NICHE_AUTHORS.get(category, NICHE_AUTHORS["trending"])
+    idx = int(story.get("source_hash", "0")[:4], 16) % len(pool) if story.get("source_hash") else 0
+    author_id, author_slug, author_name, fallback_img = pool[idx]
 
     prompt = f"""
 You are a senior journalist at Global Pulse. Rewrite the following news dispatch into an original,
