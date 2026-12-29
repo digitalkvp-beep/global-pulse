@@ -42,7 +42,7 @@ NICHE_AUTHORS = {
 def _call_gemini(prompt: str, api_key: str) -> str:
     url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
-        "gemini-2.5-flash:generateContent"
+        "gemini-3.5-flash-lite:generateContent"
     )
     headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
     payload = {
@@ -57,7 +57,7 @@ def _call_gemini(prompt: str, api_key: str) -> str:
     if resp.status_code in (401, 403) and api_key.startswith("AQ."):
         vertex_url = (
             "https://aiplatform.googleapis.com/v1/publishers/google/models/"
-            f"gemini-2.5-flash:generateContent?key={api_key}"
+            f"gemini-3.5-flash-lite:generateContent?key={api_key}"
         )
         vertex_payload = {
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],

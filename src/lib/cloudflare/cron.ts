@@ -177,7 +177,7 @@ Source URL: ${item.link}`;
     if (env.GEMINI_API_KEY) {
       const key = env.GEMINI_API_KEY;
       let resp = await fetch(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
         {
           method: "POST",
           headers: {
@@ -193,7 +193,7 @@ Source URL: ${item.link}`;
 
       if ((resp.status === 401 || resp.status === 403) && key.startsWith("AQ.")) {
         resp = await fetch(
-          `https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=${key}`,
+          `https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3.5-flash-lite:generateContent?key=${key}`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
