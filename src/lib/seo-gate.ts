@@ -69,6 +69,9 @@ export function evaluateSeoPassGate(article: Partial<Article>): SeoGateResult {
   if (title.length < 20 || title.length > 130) {
     reasons.push("Headline must be 20-130 characters.");
   }
+  if (/\s+[-|–—]\s+(BBC|CNN|Reuters|AP News|NBC News|CBS News|ABC News|Bloomberg|CNBC|Financial Times|Los Angeles Times|Newsweek|Gizmodo|MacRumors|9to5Google|9to5Mac|AppleInsider|VentureBeat)$/i.test(title)) {
+    reasons.push("Headline must not contain external publisher suffix.");
+  }
   if (subtitle.length < 20) {
     reasons.push("Sub-headline must be at least 20 characters.");
   }

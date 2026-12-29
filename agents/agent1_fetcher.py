@@ -45,7 +45,8 @@ def fetch_trending_stories(
 
         parsed = feedparser.parse(feed_url)
         for entry in parsed.entries[:10]:
-            title = (entry.get("title") or "").strip()
+            raw_entry_title = (entry.get("title") or "").strip()
+            title = re.sub(r"\s+[-|–—]\s+[^-|–—]{2,50}$", "", raw_entry_title).strip() or raw_entry_title
             link = (entry.get("link") or "").strip()
             summary = clean_html(entry.get("summary") or entry.get("description") or "")
 

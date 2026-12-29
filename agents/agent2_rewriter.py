@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict
 
@@ -130,7 +131,8 @@ Source URL: {story['source_url']}
         status = getattr(getattr(exc, "response", None), "status_code", None)
         print(f"[Agent 2] AI API fallback triggered ({type(exc).__name__}, status={status})")
 
-    title = parsed.get("title") or story["raw_title"]
+    raw_title = parsed.get("title") or story["raw_title"]
+    title = re.sub(r"\s+[-|–—]\s+[^-|–—]{2,50}$", "", raw_title).strip() or raw_title
     subtitle = parsed.get("subtitle") or (
         story["raw_summary"][:180] if story["raw_summary"] else f"Developing report from {story['publisher']}."
     )
