@@ -1,5 +1,10 @@
 import { getD1Database } from "@/lib/cloudflare/d1";
 import { getAllArticles, getWebStories } from "@/lib/repository";
+import {
+  getStoredGscSnapshot,
+  syncGscSitemaps,
+  type GscSyncSnapshot,
+} from "@/lib/gsc";
 
 export interface RealtimeEvent {
   slug: string;
@@ -79,6 +84,7 @@ export interface AnalyticsPayload {
     adsenseClientId: string;
     generatedAt: string;
   };
+  gscSitemaps: GscSyncSnapshot | null;
 }
 
 let ensuredViewEventsTable = false;
@@ -492,6 +498,15 @@ export async function getAnalyticsData(): Promise<AnalyticsPayload> {
 
   const totalWebStoryViews = webStories.reduce((acc, ws) => acc + (ws.views ?? 0), 0);
 
+  let gscSitemaps = await getStoredGscSnapshot();
+  if (!gscSitemaps) {
+    try {
+      gscSitemaps = await syncGscSitemaps();
+    } catch {
+      gscSitemaps = null;
+    }
+  }
+
   return {
     realtime: {
       viewsLast5Min,
@@ -536,5 +551,6 @@ export async function getAnalyticsData(): Promise<AnalyticsPayload> {
       adsenseClientId: process.env.NEXT_PUBLIC_ADSENSE_CLIENT_ID || "ca-pub-1103646488342011",
       generatedAt: now.toISOString(),
     },
+    gscSitemaps,
   };
 }

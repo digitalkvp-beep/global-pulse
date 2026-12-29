@@ -59,6 +59,7 @@ export function AnalyticsDashboardClient({ initialData }: AnalyticsDashboardClie
   const [range, setRange] = useState<GrowthRange>("daily");
   const [liveEnabled, setLiveEnabled] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [syncingGsc, setSyncingGsc] = useState(false);
 
   const refreshData = useCallback(async () => {
     setRefreshing(true);
@@ -72,6 +73,23 @@ export function AnalyticsDashboardClient({ initialData }: AnalyticsDashboardClie
       // Ignore transient network errors
     } finally {
       setRefreshing(false);
+    }
+  }, []);
+
+  const handleSyncGsc = useCallback(async () => {
+    setSyncingGsc(true);
+    try {
+      const res = await fetch("/api/admin/gsc-sync", { method: "POST" });
+      if (res.ok) {
+        const json = (await res.json()) as { snapshot?: AnalyticsPayload["gscSitemaps"] };
+        if (json.snapshot) {
+          setData((prev) => ({ ...prev, gscSitemaps: json.snapshot ?? prev.gscSitemaps }));
+        }
+      }
+    } catch {
+      // Ignore transient network errors
+    } finally {
+      setSyncingGsc(false);
     }
   }, []);
 
@@ -921,6 +939,105 @@ export function AnalyticsDashboardClient({ initialData }: AnalyticsDashboardClie
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Google Search Console Sitemap Automation */}
+      <div className="bg-white rounded-xl p-5 border border-stone-200 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
+              <Globe className="w-4 h-4 text-red-600" />
+              Google Search Console Sitemap Automation (Every 24 Hours)
+            </h2>
+            <p className="text-xs text-stone-500 mt-0.5">
+              Dynamic sitemaps update instantly on publish; Cloudflare Cron syncs GSC every 24h.
+              {data.gscSitemaps?.lastCheckedAt && (
+                <span className="ml-1 text-stone-600 font-medium">
+                  Last checked: {formatRelativeTime(data.gscSitemaps.lastCheckedAt)}
+                </span>
+              )}
+            </p>
+          </div>
+
+          <button
+            onClick={handleSyncGsc}
+            disabled={syncingGsc}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stone-900 text-white text-xs font-semibold hover:bg-stone-800 disabled:opacity-50 cursor-pointer shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncingGsc ? "animate-spin" : ""}`} />
+            {syncingGsc ? "Syncing GSC..." : "Sync Sitemaps Now"}
+          </button>
+        </div>
+
+        {data.gscSitemaps ? (
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {data.gscSitemaps.sitemaps.map((sm) => {
+                const webStats = sm.contents?.find((c) => c.type === "web");
+                const newsStats = sm.contents?.find((c) => c.type === "news");
+                return (
+                  <div
+                    key={sm.path}
+                    className="p-3.5 rounded-lg bg-stone-50 border border-stone-200 text-xs space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <a
+                        href={sm.path}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-mono font-bold text-stone-900 hover:text-red-700 truncate"
+                      >
+                        {sm.path.replace("https://globalpulsedaily.co.in", "")}
+                      </a>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          Number(sm.errors || 0) === 0
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-red-100 text-red-800"
+                        }`}
+                      >
+                        {Number(sm.errors || 0) === 0 ? "Healthy (0 errors)" : `${sm.errors} errors`}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-3 text-[11px] text-stone-600">
+                      {webStats && (
+                        <span>
+                          Web: <strong>{webStats.submitted || 0}</strong> submitted ·{" "}
+                          <strong>{webStats.indexed || 0}</strong> indexed
+                        </span>
+                      )}
+                      {newsStats && (
+                        <span>
+                          News: <strong>{newsStats.submitted || 0}</strong> submitted
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10px] text-stone-400">
+                      Last downloaded:{" "}
+                      {sm.lastDownloaded ? formatRelativeTime(sm.lastDownloaded) : "Pending"}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {data.gscSitemaps.permissionLevel === "restricted" && (
+              <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
+                <strong>Note (Auto-Resubmit Permission):</strong> Currently GSC API is{" "}
+                <strong>Read-Only (Restricted)</strong> — live status is tracked every 24h, and your{" "}
+                <code>/sitemap.xml</code> &amp; <code>/news-sitemap.xml</code> update automatically on
+                every post. To also enable automated <code>PUT</code> resubmission from Cloudflare Cron,
+                upgrade{" "}
+                <code className="font-mono">{data.gscSitemaps.serviceAccountEmail}</code> from{" "}
+                <strong>Restricted → Full</strong> in GSC → Settings → Users and permissions.
+              </div>
+            )}
+          </div>
+        ) : (
+          <p className="text-xs text-stone-400">
+            Click &quot;Sync Sitemaps Now&quot; to fetch live Google Search Console sitemap status.
+          </p>
+        )}
       </div>
     </div>
   );

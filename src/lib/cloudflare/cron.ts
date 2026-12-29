@@ -1,4 +1,5 @@
 import { evaluateSeoPassGate, getDailyPublishSchedule } from "@/lib/seo-gate";
+import { getStoredGscSnapshot, syncGscSitemaps } from "@/lib/gsc";
 import { slugify } from "@/lib/seo";
 import type { D1Database } from "@/lib/cloudflare/d1";
 import type {
@@ -13,6 +14,7 @@ export interface CronEnv {
   DB?: D1Database;
   GEMINI_API_KEY?: string;
   OPENAI_API_KEY?: string;
+  GSC_SERVICE_ACCOUNT_JSON?: string;
 }
 
 const NICHE_AUTHORS: Record<
@@ -715,6 +717,20 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
         }
       }
     }
+  }
+
+  // Automated 24-hour Google Search Console Sitemap Sync
+  try {
+    const gscSnap = await getStoredGscSnapshot();
+    const lastCheckMs = gscSnap?.lastCheckedAt
+      ? new Date(gscSnap.lastCheckedAt).getTime()
+      : 0;
+    const oneDayMs = 24 * 60 * 60 * 1000;
+    if (!lastCheckMs || Date.now() - lastCheckMs >= oneDayMs) {
+      await syncGscSitemaps(env.GSC_SERVICE_ACCOUNT_JSON);
+    }
+  } catch {
+    // Non-fatal: keep cron healthy even if GSC API is temporarily unreachable
   }
 
   return { fetched, published: publishedCount, drafts: draftCount, webStories: wsCount };
