@@ -46,12 +46,6 @@ export function SiteHeader({
             >
               Editorial Policy
             </Link>
-            <Link
-              href="/admin"
-              className="text-stone-300 hover:text-white font-medium transition-colors"
-            >
-              Newsroom Admin
-            </Link>
           </div>
         </div>
       </div>

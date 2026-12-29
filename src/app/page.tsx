@@ -129,11 +129,7 @@ export default async function HomePage() {
           </section>
         ) : (
           <div className="py-16 text-center text-stone-500">
-            No published stories yet. Visit{" "}
-            <Link href="/admin" className="text-red-700 underline">
-              Newsroom Admin
-            </Link>{" "}
-            to publish articles.
+            New stories are being prepared. Please check back shortly.
           </div>
         )}
 

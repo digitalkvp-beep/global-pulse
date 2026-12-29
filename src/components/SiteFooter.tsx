@@ -120,14 +120,6 @@ export function SiteFooter() {
                 Robots.txt
               </Link>
             </li>
-            <li>
-              <Link
-                href="/admin"
-                className="text-stone-400 hover:text-white transition-colors"
-              >
-                Editorial Dashboard
-              </Link>
-            </li>
           </ul>
         </div>
       </div>
