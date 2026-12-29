@@ -20,19 +20,34 @@ DEFAULT_AUTHORS = {
 
 
 def _call_gemini(prompt: str, api_key: str) -> str:
-    url = (
-        "https://generativelanguage.googleapis.com/v1beta/models/"
-        "gemini-2.5-flash:generateContent"
-    )
-    resp = requests.post(
-        url,
-        headers={"x-goog-api-key": api_key},
-        json={
+    if api_key.startswith("AQ."):
+        url = (
+            "https://aiplatform.googleapis.com/v1/publishers/google/models/"
+            f"gemini-2.5-flash:generateContent?key={api_key}"
+        )
+        headers = {"Content-Type": "application/json"}
+        payload = {
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "temperature": 0.3,
+                "responseMimeType": "application/json",
+            },
+        }
+    else:
+        url = (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            "gemini-2.5-flash:generateContent"
+        )
+        headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
+        payload = {
             "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.3, "responseMimeType": "application/json"},
-        },
-        timeout=45,
-    )
+            "generationConfig": {
+                "temperature": 0.3,
+                "responseMimeType": "application/json",
+            },
+        }
+
+    resp = requests.post(url, headers=headers, json=payload, timeout=45)
     resp.raise_for_status()
     data = resp.json()
     return data["candidates"][0]["content"]["parts"][0]["text"]
@@ -93,7 +108,8 @@ Source URL: {story['source_url']}
         elif openai_key:
             parsed = json.loads(_call_openai(prompt, openai_key))
     except Exception as exc:
-        print(f"[Agent 2] AI API fallback triggered ({exc})")
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        print(f"[Agent 2] AI API fallback triggered ({type(exc).__name__}, status={status})")
 
     title = parsed.get("title") or story["raw_title"]
     subtitle = parsed.get("subtitle") or (
