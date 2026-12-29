@@ -9,6 +9,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Search News",
   description: "Search Global Pulse headlines, topics, and verified reporting.",
+  robots: { index: false, follow: true },
 };
 
 interface SearchPageProps {

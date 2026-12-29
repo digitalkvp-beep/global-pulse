@@ -6,7 +6,7 @@ export const SITE_TAGLINE = "Independent Journalism. Verified Reporting. Real-Ti
 export function getSiteUrl(): string {
   return (
     process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "") ||
-    "https://globalpulse.news"
+    "https://globalpulsedaily.co.in"
   );
 }
 
@@ -32,6 +32,42 @@ export function formatDisplayDate(iso: string): string {
     minute: "2-digit",
     timeZoneName: "short",
   }).format(d);
+}
+
+export function buildOrganizationJsonLd() {
+  const baseUrl = getSiteUrl();
+  return {
+    "@context": "https://schema.org",
+    "@type": "NewsMediaOrganization",
+    name: SITE_NAME,
+    url: baseUrl,
+    logo: {
+      "@type": "ImageObject",
+      url: `${baseUrl}/images/hero-summit.jpg`,
+    },
+    publishingPrinciples: `${baseUrl}/editorial-policy`,
+    contactPoint: {
+      "@type": "ContactPoint",
+      contactType: "editorial",
+      email: "desk@globalpulse.news",
+      url: `${baseUrl}/contact`,
+    },
+  };
+}
+
+export function buildBreadcrumbJsonLd(
+  items: Array<{ name: string; url: string }>
+) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: items.map((item, idx) => ({
+      "@type": "ListItem",
+      position: idx + 1,
+      name: item.name,
+      item: item.url,
+    })),
+  };
 }
 
 export function buildNewsArticleJsonLd(article: Article, author: Author | null) {

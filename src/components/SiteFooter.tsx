@@ -106,6 +106,14 @@ export function SiteFooter() {
             </li>
             <li>
               <Link
+                href="/rss.xml"
+                className="text-stone-400 hover:text-white transition-colors"
+              >
+                RSS 2.0 Feed
+              </Link>
+            </li>
+            <li>
+              <Link
                 href="/robots.txt"
                 className="text-stone-400 hover:text-white transition-colors"
               >

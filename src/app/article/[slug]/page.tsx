@@ -7,6 +7,7 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { AdSlot } from "@/components/AdSlot";
 import { ArticleCard } from "@/components/ArticleCard";
+import { ShareButtons } from "@/components/ShareButtons";
 import {
   getArticleBySlug,
   getAuthorBySlug,
@@ -15,6 +16,7 @@ import {
 } from "@/lib/repository";
 import {
   SITE_NAME,
+  buildBreadcrumbJsonLd,
   buildNewsArticleJsonLd,
   formatDisplayDate,
   getSiteUrl,
@@ -87,12 +89,23 @@ export default async function ArticlePage({ params }: PageProps) {
   const breaking = allPublished.filter((a) => a.isBreaking);
   const htmlContent = await marked.parse(article.content, { async: true });
   const jsonLd = buildNewsArticleJsonLd(article, author);
+  const baseUrl = getSiteUrl();
+  const articleUrl = `${baseUrl}/article/${article.slug}`;
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd([
+    { name: "Home", url: `${baseUrl}/` },
+    { name: article.category, url: `${baseUrl}/category/${article.category}` },
+    { name: article.title, url: articleUrl },
+  ]);
 
   return (
     <div className="min-h-screen flex flex-col">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
       />
 
       <SiteHeader
@@ -204,9 +217,11 @@ export default async function ArticlePage({ params }: PageProps) {
 
             <AdSlot slotName="Article Top In-Feed" format="in-article" />
 
+            <ShareButtons title={article.title} url={articleUrl} />
+
             {/* Article Body */}
             <div
-              className="article-prose mt-6"
+              className="article-prose mt-4"
               dangerouslySetInnerHTML={{ __html: htmlContent }}
             />
 

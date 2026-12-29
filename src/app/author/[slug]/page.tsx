@@ -8,6 +8,8 @@ import { getAuthorBySlug, getPublishedArticles } from "@/lib/repository";
 
 export const dynamic = "force-dynamic";
 
+import { getSiteUrl } from "@/lib/seo";
+
 interface PageProps {
   params: Promise<{ slug: string }>;
 }
@@ -21,6 +23,9 @@ export async function generateMetadata({
   return {
     title: `${author.name} — ${author.role}`,
     description: author.bio,
+    alternates: {
+      canonical: `${getSiteUrl()}/author/${author.slug}`,
+    },
   };
 }
 

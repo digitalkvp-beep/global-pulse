@@ -1,16 +1,24 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { ArticleCard } from "@/components/ArticleCard";
 import { AdSlot } from "@/components/AdSlot";
 import { getPublishedArticles } from "@/lib/repository";
-import { formatDisplayDate } from "@/lib/seo";
+import { buildOrganizationJsonLd, formatDisplayDate, getSiteUrl } from "@/lib/seo";
 import { CATEGORIES } from "@/types/news";
 
 export const dynamic = "force-dynamic";
 
+export const metadata: Metadata = {
+  alternates: {
+    canonical: `${getSiteUrl()}/`,
+  },
+};
+
 export default async function HomePage() {
   const articles = await getPublishedArticles();
+  const orgJsonLd = buildOrganizationJsonLd();
   const breaking = articles.filter((a) => a.isBreaking);
   const featured = articles.find((a) => a.isFeatured) ?? articles[0];
   const latestSidebar = articles
@@ -20,6 +28,10 @@ export default async function HomePage() {
 
   return (
     <div className="min-h-screen flex flex-col">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(orgJsonLd) }}
+      />
       <SiteHeader breakingArticles={breaking} />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8">

@@ -9,6 +9,8 @@ import { CATEGORIES, type CategorySlug } from "@/types/news";
 
 export const dynamic = "force-dynamic";
 
+import { buildBreadcrumbJsonLd, getSiteUrl } from "@/lib/seo";
+
 interface PageProps {
   params: Promise<{ slug: string }>;
 }
@@ -22,6 +24,9 @@ export async function generateMetadata({
   return {
     title: `${cat.name} News`,
     description: cat.description,
+    alternates: {
+      canonical: `${getSiteUrl()}/category/${cat.slug}`,
+    },
   };
 }
 

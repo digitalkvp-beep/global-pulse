@@ -24,6 +24,11 @@ export const metadata: Metadata = {
   },
   description:
     "Global Pulse delivers verified breaking news, investigative reporting, and real-time analysis across politics, technology, business, science, and sports.",
+  alternates: {
+    types: {
+      "application/rss+xml": "/rss.xml",
+    },
+  },
   openGraph: {
     type: "website",
     siteName: SITE_NAME,
