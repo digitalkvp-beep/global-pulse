@@ -1,5 +1,6 @@
 export async function GET() {
-  const pubId = process.env.NEXT_PUBLIC_ADSENSE_CLIENT_ID || "";
+  const pubId =
+    process.env.NEXT_PUBLIC_ADSENSE_CLIENT_ID || "ca-pub-1103646488342011";
   const numericId = pubId.replace(/^ca-/, "").trim();
 
   if (!numericId) {

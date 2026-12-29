@@ -16,6 +16,7 @@
     }
   ],
   "vars": {
-    "NEXT_PUBLIC_SITE_URL": "https://globalpulsedaily.co.in"
+    "NEXT_PUBLIC_SITE_URL": "https://globalpulsedaily.co.in",
+    "NEXT_PUBLIC_ADSENSE_CLIENT_ID": "ca-pub-1103646488342011"
   }
 }
