@@ -5,7 +5,7 @@
   "compatibility_date": "2025-05-05",
   "compatibility_flags": ["nodejs_compat"],
   "triggers": {
-    "crons": ["0 * * * *"]
+    "crons": ["*/30 * * * *"]
   },
   "assets": {
     "directory": ".open-next/assets",

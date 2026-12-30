@@ -85,6 +85,7 @@ interface ParsedRssItem {
   summary: string;
   publisher: string;
   mediaUrl?: string;
+  pubDateMs?: number;
 }
 
 function parseRssItems(xml: string): ParsedRssItem[] {
@@ -104,6 +105,8 @@ function parseRssItems(xml: string): ParsedRssItem[] {
     );
     const mediaUrl =
       block.match(/<(?:media:content|enclosure)\b[^>]*\burl=["']([^"']+)["']/i)?.[1];
+    const pubDateRaw = (block.match(/<pubDate\b[^>]*>([\s\S]*?)<\/pubDate>/i)?.[1] || "").trim();
+    const parsedTime = pubDateRaw ? Date.parse(pubDateRaw) : NaN;
 
     const title = stripPublisherSuffix(decodeXmlEntities(rawTitle));
     if (!title || !link) continue;
@@ -113,6 +116,7 @@ function parseRssItems(xml: string): ParsedRssItem[] {
       summary: desc,
       publisher: source || "News Wire",
       mediaUrl,
+      pubDateMs: Number.isFinite(parsedTime) ? parsedTime : undefined,
     });
   }
   return items;
@@ -369,7 +373,7 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
 
   const todayPrefix = new Date().toISOString().slice(0, 10);
 
-  const [feedsRes, settingsRow, hashesRes, pubTodayRow, wsTodayRow, pubListRes] =
+  const [feedsRes, settingsRow, hashesRes, pubTodayRow, wsTodayRow, pubListRes, lastPubRow] =
     await Promise.all([
       db.prepare("SELECT * FROM feed_sources WHERE enabled = 1").all<Record<string, unknown>>(),
       db.prepare("SELECT * FROM settings WHERE id = 'default' LIMIT 1").first<Record<string, unknown>>(),
@@ -377,6 +381,7 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
       db.prepare("SELECT COUNT(*) as cnt FROM articles WHERE status = 'published' AND publishedAt LIKE ?").bind(`${todayPrefix}%`).first<{ cnt: number }>(),
       db.prepare("SELECT COUNT(*) as cnt FROM web_stories WHERE status = 'published' AND publishedAt LIKE ?").bind(`${todayPrefix}%`).first<{ cnt: number }>(),
       db.prepare("SELECT title, slug, category FROM articles WHERE status = 'published' ORDER BY publishedAt DESC LIMIT 30").all<{ title: string; slug: string; category: string }>(),
+      db.prepare("SELECT publishedAt FROM articles WHERE status = 'published' ORDER BY publishedAt DESC LIMIT 1").first<{ publishedAt: string }>(),
     ]);
 
   const feeds: FeedSource[] = feedsRes.results.map((r) => ({
@@ -413,42 +418,91 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
   const schedule = getDailyPublishSchedule(settings.rampStartDate);
   const blocked = settings.excludedKeywords.map((k) => k.toLowerCase());
 
+  // 24-hour even pacing: 10/day -> 144m (~2.4h), 20/day -> 72m (~1.2h), 30/day -> 48m
+  const intervalMinutes = Math.max(
+    30,
+    Math.floor((24 * 60) / Math.max(1, schedule.dailyArticleLimit))
+  );
+  const lastPubMs = lastPubRow?.publishedAt ? new Date(lastPubRow.publishedAt).getTime() : 0;
+  const minutesSinceLast = lastPubMs > 0 ? (Date.now() - lastPubMs) / 60000 : 9999;
+  const isPublishSlotOpen =
+    publishedToday < schedule.dailyArticleLimit &&
+    minutesSinceLast >= intervalMinutes - 5;
+
   let fetched = 0;
   let publishedCount = 0;
   let draftCount = 0;
   let wsCount = 0;
 
-  await updatePipelineStatus(db, {
-    state: "running",
-    stage: 1,
-    nodeId: "agent-fetcher",
-    label: `Stage 1: Fetching & deduplicating ${feeds.length} RSS feeds...`,
-    updatedAt: new Date().toISOString(),
-  });
+  const candidates: Array<{ item: ParsedRssItem; category: CategorySlug; hash: string; score: number }> = [];
 
-  const candidates: Array<{ item: ParsedRssItem; category: CategorySlug; hash: string }> = [];
+  if (isPublishSlotOpen) {
+    await updatePipelineStatus(db, {
+      state: "running",
+      stage: 1,
+      nodeId: "agent-fetcher",
+      label: `Stage 1: Analyzing ${feeds.length} feeds for this hour's #1 trending story...`,
+      updatedAt: new Date().toISOString(),
+    });
 
-  for (const feed of feeds) {
-    if (candidates.length >= settings.maxArticlesPerRun) break;
-    try {
-      const resp = await fetch(feed.url, {
-        headers: { "User-Agent": "GlobalPulseBot/1.0" },
-      });
-      if (!resp.ok) continue;
-      const xml = await resp.text();
-      for (const item of parseRssItems(xml)) {
+    const TRENDING_SIGNALS = [
+      "breaking", "launches", "announces", "surge", "sec", "fed", "rate",
+      "ai", "india", "market", "apple", "google", "nvidia", "openai",
+      "trump", "climate", "cyber", "war", "ban", "deal", "billion", "election",
+    ];
+    const CATEGORY_BOOST: Record<string, number> = {
+      ai: 14,
+      tech: 12,
+      finance: 12,
+      business: 11,
+      india: 10,
+      trending: 10,
+      world: 8,
+    };
+
+    const feedResults = await Promise.allSettled(
+      feeds.map(async (feed) => {
+        const resp = await fetch(feed.url, {
+          headers: { "User-Agent": "GlobalPulseBot/1.0" },
+        });
+        if (!resp.ok) return [];
+        const xml = await resp.text();
+        return parseRssItems(xml).map((item) => ({ item, category: feed.category }));
+      })
+    );
+
+    const allScored: typeof candidates = [];
+    const nowMs = Date.now();
+
+    for (const res of feedResults) {
+      if (res.status !== "fulfilled") continue;
+      for (const { item, category } of res.value) {
         const blob = `${item.title} ${item.summary}`.toLowerCase();
         if (blocked.some((b) => blob.includes(b))) continue;
         const normUrl = item.link.toLowerCase().split("?")[0];
         const hash = await sha256Hex(`${normUrl}::${item.title.toLowerCase()}`);
         if (existingHashes.has(hash)) continue;
         existingHashes.add(hash);
-        candidates.push({ item, category: feed.category, hash });
-        if (candidates.length >= settings.maxArticlesPerRun) break;
+
+        const ageHours = item.pubDateMs ? Math.max(0, (nowMs - item.pubDateMs) / 3600000) : 6;
+        let score = 0;
+        if (ageHours <= 2) score += 50;
+        else if (ageHours <= 6) score += 30;
+        else if (ageHours <= 12) score += 10;
+        else if (ageHours > 24) score -= 20;
+
+        for (const sig of TRENDING_SIGNALS) {
+          if (blob.includes(sig)) score += 8;
+        }
+        score += CATEGORY_BOOST[category] ?? 5;
+
+        allScored.push({ item, category, hash, score });
       }
-    } catch {
-      // Skip unreachable feed
     }
+
+    allScored.sort((a, b) => b.score - a.score);
+    // Pick top 3 trending candidates so if #1 fails SEO gate, #2 can publish in this slot
+    candidates.push(...allScored.slice(0, 3));
   }
 
   fetched = candidates.length;
@@ -458,13 +512,14 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
       state: "running",
       stage: 2,
       nodeId: "agent-rewriter",
-      label: `Stage 2: Agent 2 AI rewriting ${candidates.length} new story(s) & checking 13-Point SEO Gate...`,
+      label: `Stage 2: Rewriting #1 trending story (${candidates[0].item.title.slice(0, 48)}...)`,
       updatedAt: new Date().toISOString(),
     });
   }
 
   const usedRunImages = new Set<string>();
   for (const { item, category, hash } of candidates) {
+    if (publishedCount >= 1) break;
     const pool = NICHE_AUTHORS[category] || NICHE_AUTHORS.trending;
     const authorIdx = parseInt(hash.slice(0, 4), 16) % pool.length;
     const author = pool[authorIdx];
