@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { getAdminSession } from "@/lib/admin-auth";
 import {
-  getArticles,
+  getPublishedArticles,
   getAutomationSettings,
   getDashboardStats,
   getFeedSources,
@@ -49,12 +49,11 @@ export default async function AdminWorkflowPage() {
     getIndexingReport(),
     getSeoGrowthReport(),
     getStoredSupervisorReport(),
-    getArticles(),
+    getPublishedArticles({ limit: 8 }),
   ]);
 
   const supervisorReport = storedSupervisor ?? (await runSupervisorAgent());
   const recentPublished = allArticles
-    .filter((a) => a.status === "published")
     .slice(0, 8)
     .map((a) => ({
       id: a.id,
