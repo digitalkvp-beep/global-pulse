@@ -115,6 +115,39 @@ function parseRssItems(xml: string): ParsedRssItem[] {
   return items;
 }
 
+const BLOCKED_IMAGE_DOMAINS = [
+  "ytimg.com",
+  "youtube.com",
+  "youtu.be",
+  "cnn.",
+  "bbc.",
+  "bbci.",
+  "foxnews.",
+  "msnbc.",
+  "nbcnews.",
+  "cbsnews",
+  "abcnews",
+  "cnbc.",
+  "ndtv.",
+  "indiatoday.",
+  "republicworld.",
+  "timesnow",
+  "wion",
+  "aljazeera",
+  "skynews",
+  "shutterstock",
+  "gettyimages",
+  "alamy.",
+  "istockphoto",
+  "123rf.",
+  "dreamstime",
+  "depositphotos",
+  "logo",
+  "favicon",
+  "default-avatar",
+  "watermark",
+];
+
 async function resolveGoogleSearchImage(
   headline: string,
   fallbackUrl: string,
@@ -136,7 +169,7 @@ async function resolveGoogleSearchImage(
               {
                 parts: [
                   {
-                    text: `Find live news articles and photo coverage for: ${headline}`,
+                    text: `Find official, government, public-domain, or clean unbranded web pages (avoid YouTube and TV news channels) with photographs for: ${headline}`,
                   },
                 ],
               },
@@ -158,10 +191,12 @@ async function resolveGoogleSearchImage(
         };
         const chunks =
           data.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
-        for (const ch of chunks.slice(0, 6)) {
+        for (const ch of chunks.slice(0, 8)) {
           const pageUri = ch.web?.uri;
-          const sourceTitle = ch.web?.title || "News Source";
+          const sourceTitle = ch.web?.title || "Public Source";
           if (!pageUri) continue;
+          const lowerTitle = sourceTitle.toLowerCase();
+          if (BLOCKED_IMAGE_DOMAINS.some((b) => lowerTitle.includes(b))) continue;
           try {
             const pageResp = await fetch(pageUri, {
               redirect: "follow",
@@ -182,10 +217,8 @@ async function resolveGoogleSearchImage(
             if (!og || !og.startsWith("http")) continue;
             const lower = og.toLowerCase();
             if (
-              lower.includes("logo") ||
-              lower.includes("favicon") ||
-              lower.includes("default-avatar") ||
-              lower.endsWith(".svg")
+              lower.endsWith(".svg") ||
+              BLOCKED_IMAGE_DOMAINS.some((b) => lower.includes(b))
             ) {
               continue;
             }
@@ -194,8 +227,8 @@ async function resolveGoogleSearchImage(
             return {
               url: og,
               alt: headline,
-              caption: `${headline} (${sourceTitle})`,
-              credit: `Google Search / ${sourceTitle}`,
+              caption: headline,
+              credit: "Global Pulse Editorial",
             };
           } catch {
             // Try next grounded URL
