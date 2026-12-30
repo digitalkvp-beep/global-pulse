@@ -192,3 +192,89 @@ export async function syncGscSitemaps(explicitJson?: string): Promise<GscSyncSna
   await saveGscSnapshot(snapshot);
   return snapshot;
 }
+
+export interface GscSearchPerformance {
+  clicks7d: number;
+  impressions7d: number;
+  ctr7d: number;
+  avgPosition7d: number;
+  clicksPrev7d: number;
+  impressionsPrev7d: number;
+  diagnosis: string;
+  fetchedAt: string;
+}
+
+export async function fetchGscSearchPerformance(
+  explicitJson?: string
+): Promise<GscSearchPerformance | null> {
+  const saRaw = await getGscServiceAccountJson(explicitJson);
+  if (!saRaw) return null;
+  const auth = await getGscAccessToken(saRaw);
+  if (!auth) return null;
+
+  const fmtDate = (d: Date) => d.toISOString().slice(0, 10);
+  const now = new Date();
+  const end7 = new Date(now.getTime() - 1 * 86400000);
+  const start7 = new Date(now.getTime() - 8 * 86400000);
+  const endPrev = new Date(now.getTime() - 9 * 86400000);
+  const startPrev = new Date(now.getTime() - 16 * 86400000);
+
+  const site = encodeURIComponent(SITE_URL);
+  const queryRange = async (startDate: string, endDate: string) => {
+    const res = await fetch(
+      `https://www.googleapis.com/webmasters/v3/sites/${site}/searchAnalytics/query`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${auth.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ startDate, endDate }),
+      }
+    );
+    if (!res.ok) return { clicks: 0, impressions: 0, ctr: 0, position: 0 };
+    const json = (await res.json()) as {
+      rows?: Array<{ clicks?: number; impressions?: number; ctr?: number; position?: number }>;
+    };
+    const row = json.rows?.[0];
+    return {
+      clicks: Number(row?.clicks || 0),
+      impressions: Number(row?.impressions || 0),
+      ctr: Math.round(Number(row?.ctr || 0) * 1000) / 10,
+      position: Math.round(Number(row?.position || 0) * 10) / 10,
+    };
+  };
+
+  try {
+    const [curr, prev] = await Promise.all([
+      queryRange(fmtDate(start7), fmtDate(end7)),
+      queryRange(fmtDate(startPrev), fmtDate(endPrev)),
+    ]);
+
+    let diagnosis = "Collecting initial Google Search Console impressions (new domain).";
+    if (curr.impressions > 0 && prev.impressions > 0) {
+      if (curr.clicks < prev.clicks * 0.8 && curr.impressions >= prev.impressions * 0.9) {
+        diagnosis = "CTR drop (impressions steady, clicks down) — Agent 6 title/snippet optimization active.";
+      } else if (curr.impressions < prev.impressions * 0.8) {
+        diagnosis = "Impressions drop — Agent 5 indexing & fresh trending content prioritization active.";
+      } else {
+        diagnosis = "Search impressions & clicks stable/growing.";
+      }
+    } else if (curr.impressions > 0) {
+      diagnosis = `First ${curr.impressions} Search impressions recorded (Avg Pos ${curr.position}).`;
+    }
+
+    return {
+      clicks7d: curr.clicks,
+      impressions7d: curr.impressions,
+      ctr7d: curr.ctr,
+      avgPosition7d: curr.position,
+      clicksPrev7d: prev.clicks,
+      impressionsPrev7d: prev.impressions,
+      diagnosis,
+      fetchedAt: now.toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}

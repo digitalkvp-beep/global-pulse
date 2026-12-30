@@ -76,12 +76,36 @@ export function buildWebSiteJsonLd() {
     "@context": "https://schema.org",
     "@type": "WebSite",
     name: SITE_NAME,
-    url: baseUrl,
+    alternateName: ["Global Pulse Daily", "globalpulsedaily.co.in"],
+    url: `${baseUrl}/`,
     inLanguage: "en",
     potentialAction: {
       "@type": "SearchAction",
       target: `${baseUrl}/search?q={search_term_string}`,
       "query-input": "required name=search_term_string",
+    },
+  };
+}
+
+export function buildProfilePageJsonLd(author: Author, articleCount: number) {
+  const baseUrl = getSiteUrl();
+  return {
+    "@context": "https://schema.org",
+    "@type": "ProfilePage",
+    mainEntity: {
+      "@type": "Person",
+      name: author.name,
+      url: `${baseUrl}/author/${author.slug}`,
+      description: author.bio,
+      jobTitle: author.role,
+      image: author.avatarUrl.startsWith("http")
+        ? author.avatarUrl
+        : `${baseUrl}${author.avatarUrl}`,
+      interactionStatistic: {
+        "@type": "InteractionCounter",
+        interactionType: "https://schema.org/WriteAction",
+        userInteractionCount: articleCount,
+      },
     },
   };
 }
@@ -103,7 +127,13 @@ export function buildNewsArticleJsonLd(article: Article, author: Author | null) 
     },
     headline: article.title,
     description: article.seo.metaDescription || article.excerpt,
-    image: [imageUrl],
+    image: [
+      {
+        "@type": "ImageObject",
+        url: imageUrl,
+        caption: article.featuredImage.alt || article.title,
+      },
+    ],
     datePublished: article.publishedAt,
     dateModified: article.updatedAt || article.publishedAt,
     articleSection: article.category,

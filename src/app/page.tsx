@@ -19,6 +19,10 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   alternates: {
     canonical: `${getSiteUrl()}/`,
+    languages: {
+      en: `${getSiteUrl()}/`,
+      "x-default": `${getSiteUrl()}/`,
+    },
   },
 };
 

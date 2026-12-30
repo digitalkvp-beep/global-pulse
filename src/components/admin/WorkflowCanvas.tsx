@@ -1402,6 +1402,23 @@ export function WorkflowCanvas({
               </div>
             )}
 
+            {supervisorReport?.gscPerformance && (
+              <div className="p-3 rounded-lg border border-stone-200 bg-stone-50 text-xs space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-stone-900">
+                  <span>Google Search Console (7d Performance)</span>
+                  <span>
+                    {supervisorReport.gscPerformance.clicks7d} clicks ·{" "}
+                    {supervisorReport.gscPerformance.impressions7d} impr ·{" "}
+                    {supervisorReport.gscPerformance.ctr7d}% CTR · Pos{" "}
+                    {supervisorReport.gscPerformance.avgPosition7d || "—"}
+                  </span>
+                </div>
+                <div className="text-[11px] text-stone-600">
+                  {supervisorReport.gscPerformance.diagnosis}
+                </div>
+              </div>
+            )}
+
             <div className="space-y-1.5">
               {(supervisorReport?.checks ?? []).map((chk) => (
                 <div

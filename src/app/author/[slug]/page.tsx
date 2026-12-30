@@ -8,7 +8,7 @@ import { getAuthorBySlug, getPublishedArticles, getTickerArticles } from "@/lib/
 
 export const dynamic = "force-dynamic";
 
-import { getSiteUrl } from "@/lib/seo";
+import { buildProfilePageJsonLd, getSiteUrl } from "@/lib/seo";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -38,9 +38,14 @@ export default async function AuthorPage({ params }: PageProps) {
     getPublishedArticles({ authorSlug: author.slug }),
     getTickerArticles(10),
   ]);
+  const profileJsonLd = buildProfilePageJsonLd(author, articles.length);
 
   return (
     <div className="min-h-screen flex flex-col">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(profileJsonLd) }}
+      />
       <SiteHeader breakingArticles={breaking} />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-10">

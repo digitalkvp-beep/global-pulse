@@ -3,7 +3,11 @@ import { getD1Database } from "@/lib/cloudflare/d1";
 import { getPipelineStatus } from "@/lib/pipeline-status";
 import { getIndexingReport } from "@/lib/indexing-agent";
 import { getSeoGrowthReport } from "@/lib/seo-growth-agent";
-import { getStoredGscSnapshot } from "@/lib/gsc";
+import {
+  fetchGscSearchPerformance,
+  getStoredGscSnapshot,
+  type GscSearchPerformance,
+} from "@/lib/gsc";
 import { getDailyPublishSchedule } from "@/lib/seo-gate";
 
 export interface SupervisorCheck {
@@ -37,6 +41,7 @@ export interface SupervisorReport {
   checkedAt: string;
   checks: SupervisorCheck[];
   viewsMonitor?: ViewsRevenueMonitor;
+  gscPerformance?: GscSearchPerformance | null;
   whatsappText: string;
   whatsappConfig: WhatsAppConfig;
 }
@@ -203,12 +208,13 @@ export async function runSupervisorAgent(options?: {
   const nowIso = new Date().toISOString();
   const checks: SupervisorCheck[] = [];
 
-  const [pipeline, indexReport, seoGrowth, gscSnap, waCfg] = await Promise.all([
+  const [pipeline, indexReport, seoGrowth, gscSnap, waCfg, gscPerformance] = await Promise.all([
     getPipelineStatus(),
     getIndexingReport(),
     getSeoGrowthReport(),
     getStoredGscSnapshot(),
     getWhatsAppConfig(),
+    fetchGscSearchPerformance(),
   ]);
 
   let publishedTotal = 0;
@@ -415,6 +421,7 @@ export async function runSupervisorAgent(options?: {
     checkedAt: nowIso,
     checks,
     viewsMonitor,
+    gscPerformance,
     whatsappText,
     whatsappConfig: updatedWaCfg,
   };
