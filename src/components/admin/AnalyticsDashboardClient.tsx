@@ -15,9 +15,11 @@ import {
   Globe,
   Layers,
   MapPin,
+  MessageCircle,
   Pause,
   Play,
   RefreshCw,
+  ShieldCheck,
   Smartphone,
   Sparkles,
   Target,
@@ -61,6 +63,17 @@ export function AnalyticsDashboardClient({ initialData }: AnalyticsDashboardClie
   const [refreshing, setRefreshing] = useState(false);
   const [syncingGsc, setSyncingGsc] = useState(false);
   const [runningIndexAgent, setRunningIndexAgent] = useState(false);
+  const [runningGrowthAgents, setRunningGrowthAgents] = useState(false);
+  const [waPhone, setWaPhone] = useState(
+    initialData.supervisorReport?.whatsappConfig?.phone || ""
+  );
+  const [waKey, setWaKey] = useState(
+    initialData.supervisorReport?.whatsappConfig?.callmebotApiKey || ""
+  );
+  const [waEnabled, setWaEnabled] = useState(
+    Boolean(initialData.supervisorReport?.whatsappConfig?.enabled)
+  );
+  const [savingWa, setSavingWa] = useState(false);
   const [selectedPublishDay, setSelectedPublishDay] = useState<string>(
     initialData.publishedByDay?.[0]?.date || ""
   );
@@ -111,6 +124,89 @@ export function AnalyticsDashboardClient({ initialData }: AnalyticsDashboardClie
       // Ignore transient network errors
     } finally {
       setRunningIndexAgent(false);
+    }
+  }, []);
+
+  const handleRunGrowthAgents = useCallback(async () => {
+    setRunningGrowthAgents(true);
+    try {
+      const res = await fetch("/api/admin/growth-agents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "run_all" }),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as {
+          seoGrowth?: AnalyticsPayload["seoGrowthReport"];
+          supervisor?: AnalyticsPayload["supervisorReport"];
+        };
+        setData((prev) => ({
+          ...prev,
+          seoGrowthReport: json.seoGrowth ?? prev.seoGrowthReport,
+          supervisorReport: json.supervisor ?? prev.supervisorReport,
+        }));
+      }
+    } catch {
+      // Ignore transient network errors
+    } finally {
+      setRunningGrowthAgents(false);
+    }
+  }, []);
+
+  const handleSaveWhatsApp = useCallback(async () => {
+    setSavingWa(true);
+    try {
+      const res = await fetch("/api/admin/growth-agents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save_whatsapp",
+          enabled: waEnabled,
+          phone: waPhone,
+          callmebotApiKey: waKey,
+        }),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as {
+          supervisor?: AnalyticsPayload["supervisorReport"];
+        };
+        if (json.supervisor) {
+          setData((prev) => ({
+            ...prev,
+            supervisorReport: json.supervisor ?? prev.supervisorReport,
+          }));
+        }
+      }
+    } catch {
+      // Ignore transient network errors
+    } finally {
+      setSavingWa(false);
+    }
+  }, [waEnabled, waPhone, waKey]);
+
+  const handleSendWhatsAppNow = useCallback(async () => {
+    setSavingWa(true);
+    try {
+      const res = await fetch("/api/admin/growth-agents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "send_whatsapp_now" }),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as {
+          supervisor?: AnalyticsPayload["supervisorReport"];
+        };
+        if (json.supervisor) {
+          setData((prev) => ({
+            ...prev,
+            supervisorReport: json.supervisor ?? prev.supervisorReport,
+          }));
+        }
+      }
+    } catch {
+      // Ignore transient network errors
+    } finally {
+      setSavingWa(false);
     }
   }, []);
 
@@ -1292,6 +1388,203 @@ export function AnalyticsDashboardClient({ initialData }: AnalyticsDashboardClie
             Click &quot;Check &amp; Index URLs Now&quot; to inspect your Articles &amp; Web Stories.
           </p>
         )}
+      </div>
+
+      {/* Agent 6 (SEO Growth & Views Booster) & Agent 7 (Supervisor + WhatsApp Alerts) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Agent 6: SEO Growth & Views Booster */}
+        <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-emerald-600" />
+                Agent 6: SEO Growth &amp; Views Booster
+              </h2>
+              <p className="text-xs text-stone-500">
+                Continuously upgrades published articles&apos; meta titles, descriptions, focus keywords &amp; internal links every hour.
+              </p>
+            </div>
+            <button
+              onClick={handleRunGrowthAgents}
+              disabled={runningGrowthAgents}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${runningGrowthAgents ? "animate-spin" : ""}`} />
+              {runningGrowthAgents ? "Running..." : "Run SEO Boost & Watchdog"}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3 text-center">
+            <div className="p-2.5 rounded-lg bg-stone-50 border border-stone-200">
+              <div className="text-[11px] text-stone-500">Total Boosted</div>
+              <div className="text-lg font-bold text-stone-900">
+                {data.seoGrowthReport?.totalBoostedAllTime ?? 0}
+              </div>
+            </div>
+            <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200">
+              <div className="text-[11px] text-emerald-700">Last Run</div>
+              <div className="text-lg font-bold text-emerald-700">
+                +{data.seoGrowthReport?.lastRunCount ?? 0}
+              </div>
+            </div>
+            <div className="p-2.5 rounded-lg bg-stone-50 border border-stone-200">
+              <div className="text-[11px] text-stone-500">Updated</div>
+              <div className="text-xs font-semibold text-stone-700 mt-1">
+                {data.seoGrowthReport?.lastRunAt
+                  ? formatRelativeTime(data.seoGrowthReport.lastRunAt)
+                  : "Pending"}
+              </div>
+            </div>
+          </div>
+
+          {data.seoGrowthReport?.recentBoosts && data.seoGrowthReport.recentBoosts.length > 0 ? (
+            <div className="space-y-2 max-h-64 overflow-y-auto">
+              {data.seoGrowthReport.recentBoosts.slice(0, 8).map((item) => (
+                <div
+                  key={`${item.id}-${item.boostedAt}`}
+                  className="p-2.5 rounded-lg border border-stone-200 bg-stone-50/70 text-xs space-y-1"
+                >
+                  <div className="font-semibold text-stone-900 line-clamp-1">{item.metaTitle || item.title}</div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500">
+                    <span>
+                      Keyword: <strong className="text-stone-700">{item.focusKeyword || "—"}</strong>
+                    </span>
+                    <span>
+                      {item.internalLinksCount} internal links • {formatRelativeTime(item.boostedAt)}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-stone-400">
+              No SEO boosts recorded yet. Click &quot;Run SEO Boost &amp; Watchdog&quot; to optimize 3 articles now.
+            </p>
+          )}
+        </div>
+
+        {/* Agent 7: Supervisor & WhatsApp Alerts */}
+        <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-blue-600" />
+                Agent 7: Supervisor &amp; WhatsApp Alerts
+              </h2>
+              <p className="text-xs text-stone-500">
+                Monitors all 6 subsystems 24/7 and sends digests to WhatsApp (every 6h or immediately on errors).
+              </p>
+            </div>
+            <span
+              className={`px-2.5 py-1 rounded-full text-xs font-bold ${
+                (data.supervisorReport?.healthScore ?? 0) >= 85
+                  ? "bg-emerald-100 text-emerald-800"
+                  : (data.supervisorReport?.healthScore ?? 0) >= 60
+                  ? "bg-amber-100 text-amber-800"
+                  : "bg-red-100 text-red-800"
+              }`}
+            >
+              Health: {data.supervisorReport?.healthScore ?? 0}%
+            </span>
+          </div>
+
+          <div className="space-y-1.5">
+            {(data.supervisorReport?.checks ?? []).map((chk) => (
+              <div
+                key={chk.name}
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-stone-50 border border-stone-200 text-xs"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      chk.status === "ok"
+                        ? "bg-emerald-500"
+                        : chk.status === "warning"
+                        ? "bg-amber-500"
+                        : "bg-red-500"
+                    }`}
+                  />
+                  <span className="font-semibold text-stone-800 truncate">{chk.name}</span>
+                </div>
+                <span className="text-[11px] text-stone-500 truncate max-w-[55%]">{chk.detail}</span>
+              </div>
+            ))}
+          </div>
+
+          {/* WhatsApp Auto-Update Settings */}
+          <div className="p-3 rounded-lg bg-emerald-50/70 border border-emerald-200 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
+                <MessageCircle className="w-3.5 h-3.5" />
+                WhatsApp Auto-Updates (CallMeBot Free API)
+              </span>
+              {data.supervisorReport?.whatsappText && (
+                <a
+                  href={`https://wa.me/${waPhone.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(
+                    data.supervisorReport.whatsappText
+                  )}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-700"
+                >
+                  1-Tap Open in WhatsApp
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                type="text"
+                value={waPhone}
+                onChange={(e) => setWaPhone(e.target.value)}
+                placeholder="Phone (e.g. 919876543210)"
+                className="px-2.5 py-1.5 rounded border border-emerald-300 bg-white text-xs text-stone-900"
+              />
+              <input
+                type="password"
+                value={waKey}
+                onChange={(e) => setWaKey(e.target.value)}
+                placeholder="CallMeBot API Key"
+                className="px-2.5 py-1.5 rounded border border-emerald-300 bg-white text-xs text-stone-900"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-1.5 text-xs text-emerald-900 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={waEnabled}
+                  onChange={(e) => setWaEnabled(e.target.checked)}
+                  className="rounded border-emerald-400"
+                />
+                Enable automatic 6h &amp; error alerts
+              </label>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handleSaveWhatsApp}
+                  disabled={savingWa}
+                  className="px-2.5 py-1 rounded bg-stone-900 text-white text-[11px] font-semibold hover:bg-stone-800 disabled:opacity-50"
+                >
+                  Save
+                </button>
+                <button
+                  onClick={handleSendWhatsAppNow}
+                  disabled={savingWa}
+                  className="px-2.5 py-1 rounded bg-emerald-700 text-white text-[11px] font-semibold hover:bg-emerald-800 disabled:opacity-50"
+                >
+                  Send Test Alert
+                </button>
+              </div>
+            </div>
+            {data.supervisorReport?.whatsappConfig?.lastSendStatus && (
+              <div className="text-[11px] text-emerald-800">
+                Last WhatsApp status: <strong>{data.supervisorReport.whatsappConfig.lastSendStatus}</strong>
+                {data.supervisorReport.whatsappConfig.lastSentAt
+                  ? ` (${formatRelativeTime(data.supervisorReport.whatsappConfig.lastSentAt)})`
+                  : ""}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

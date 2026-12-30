@@ -9,6 +9,15 @@ import {
   getIndexingReport,
   type IndexingAgentReport,
 } from "@/lib/indexing-agent";
+import {
+  getSeoGrowthReport,
+  type SeoGrowthReport,
+} from "@/lib/seo-growth-agent";
+import {
+  getStoredSupervisorReport,
+  runSupervisorAgent,
+  type SupervisorReport,
+} from "@/lib/supervisor-agent";
 
 export interface RealtimeEvent {
   slug: string;
@@ -90,6 +99,8 @@ export interface AnalyticsPayload {
   };
   gscSitemaps: GscSyncSnapshot | null;
   indexingReport: IndexingAgentReport;
+  seoGrowthReport: SeoGrowthReport;
+  supervisorReport: SupervisorReport;
   publishedByDay: Array<{
     date: string;
     label: string;
@@ -581,6 +592,9 @@ export async function getAnalyticsData(): Promise<AnalyticsPayload> {
     }));
 
   const indexingReport = await getIndexingReport();
+  const seoGrowthReport = await getSeoGrowthReport();
+  const supervisorReport =
+    (await getStoredSupervisorReport()) ?? (await runSupervisorAgent());
 
   return {
     realtime: {
@@ -628,6 +642,8 @@ export async function getAnalyticsData(): Promise<AnalyticsPayload> {
     },
     gscSitemaps,
     indexingReport,
+    seoGrowthReport,
+    supervisorReport,
     publishedByDay,
   };
 }

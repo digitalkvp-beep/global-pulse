@@ -1,6 +1,8 @@
 import { evaluateSeoPassGate, getDailyPublishSchedule } from "@/lib/seo-gate";
 import { getStoredGscSnapshot, syncGscSitemaps } from "@/lib/gsc";
 import { runIndexingAgent } from "@/lib/indexing-agent";
+import { runSeoGrowthAgent } from "@/lib/seo-growth-agent";
+import { runSupervisorAgent } from "@/lib/supervisor-agent";
 import { updatePipelineStatus } from "@/lib/pipeline-status";
 import { slugify } from "@/lib/seo";
 import type { D1Database } from "@/lib/cloudflare/d1";
@@ -873,6 +875,20 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
     // Non-fatal
   }
 
+  // Agent 6: SEO Growth & Views Booster (metaTitle, metaDescription, internal links)
+  try {
+    await updatePipelineStatus(db, {
+      state: "running",
+      stage: 4,
+      nodeId: "agent-seo-growth",
+      label: "Stage 4: Agent 6 optimizing SEO metadata & internal links for views...",
+      updatedAt: new Date().toISOString(),
+    });
+    await runSeoGrowthAgent(env, 3);
+  } catch {
+    // Non-fatal
+  }
+
   const finishedIso = new Date().toISOString();
   await updatePipelineStatus(db, {
     state: "idle",
@@ -888,6 +904,16 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
       webStories: wsCount,
     },
   });
+
+  // Agent 7: Supervisor & Watchdog Audit + WhatsApp Alert
+  try {
+    await runSupervisorAgent({
+      forceWhatsApp: false,
+      hasAiKey: Boolean(env.GEMINI_API_KEY || env.OPENAI_API_KEY),
+    });
+  } catch {
+    // Non-fatal
+  }
 
   return { fetched, published: publishedCount, drafts: draftCount, webStories: wsCount };
 }
