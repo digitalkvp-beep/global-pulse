@@ -117,38 +117,115 @@ function parseRssItems(xml: string): ParsedRssItem[] {
 
 async function resolveWikiCommonsImage(
   headline: string,
-  fallbackUrl: string
+  fallbackUrl: string,
+  searchQuery?: string,
+  usedUrls?: Set<string>
 ): Promise<{ url: string; alt: string; caption: string; credit: string }> {
-  const properNouns = headline.match(/\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2}\b/g) || [];
-  for (const entity of properNouns.slice(0, 4)) {
-    if (entity.length < 5) continue;
+  const queries: string[] = [];
+  if (searchQuery && searchQuery.trim().length >= 3) {
+    queries.push(searchQuery.trim());
+    const shorter = searchQuery.trim().split(/\s+/).slice(0, 2).join(" ");
+    if (shorter && shorter !== searchQuery.trim()) queries.push(shorter);
+  }
+  const properNouns = headline.match(/\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2}\b/g) || [];
+  for (const entity of properNouns.slice(0, 3)) {
+    if (entity.length >= 4 && !queries.includes(entity)) queries.push(entity);
+  }
+
+  for (const q of queries) {
     try {
-      const resp = await fetch(
-        `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(entity)}`,
-        { headers: { "User-Agent": "GlobalPulseBot/1.0" } }
-      );
-      if (!resp.ok) continue;
-      const data = (await resp.json()) as {
-        type?: string;
-        title?: string;
-        originalimage?: { source?: string };
-        thumbnail?: { source?: string };
-      };
-      if (data.type === "disambiguation") continue;
-      const img = data.originalimage?.source || data.thumbnail?.source || "";
-      if (img.includes("/wikipedia/commons/")) {
-        const pageTitle = data.title || entity;
-        return {
-          url: img,
-          alt: `${pageTitle} — ${headline}`,
-          caption: headline,
-          credit: `Wikimedia Commons / ${pageTitle}`,
+      const commonsUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(
+        q
+      )}&gsrlimit=8&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=1200&format=json&origin=*`;
+      const cResp = await fetch(commonsUrl, {
+        headers: { "User-Agent": "GlobalPulseBot/1.0 (https://globalpulsedaily.co.in)" },
+      });
+      if (cResp.ok) {
+        const cData = (await cResp.json()) as {
+          query?: {
+            pages?: Record<
+              string,
+              {
+                title?: string;
+                imageinfo?: Array<{
+                  url?: string;
+                  thumburl?: string;
+                  mime?: string;
+                  width?: number;
+                  height?: number;
+                }>;
+              }
+            >;
+          };
         };
+        for (const p of Object.values(cData.query?.pages || {})) {
+          const t = (p.title || "").toLowerCase();
+          if (
+            t.includes("logo") ||
+            t.includes("poster") ||
+            t.includes("album") ||
+            t.includes("icon") ||
+            t.includes("flag") ||
+            t.endsWith(".svg") ||
+            t.endsWith(".pdf")
+          ) {
+            continue;
+          }
+          const info = p.imageinfo?.[0];
+          if (!info || (info.mime !== "image/jpeg" && info.mime !== "image/png")) continue;
+          if ((info.width || 0) < 600 || (info.height || 0) < 350) continue;
+          const img = info.thumburl || info.url || "";
+          if (!img || usedUrls?.has(img)) continue;
+          usedUrls?.add(img);
+          const cleanTitle = (p.title || q).replace(/^File:/i, "").replace(/\.[^.]+$/, "");
+          return {
+            url: img,
+            alt: headline,
+            caption: headline,
+            credit: `Wikimedia Commons / ${cleanTitle}`,
+          };
+        }
+      }
+
+      const wikiUrl = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(
+        q
+      )}&gsrlimit=5&prop=pageimages&piprop=original|thumbnail&pithumbsize=1200&format=json&origin=*`;
+      const wResp = await fetch(wikiUrl, {
+        headers: { "User-Agent": "GlobalPulseBot/1.0 (https://globalpulsedaily.co.in)" },
+      });
+      if (wResp.ok) {
+        const wData = (await wResp.json()) as {
+          query?: {
+            pages?: Record<
+              string,
+              {
+                title?: string;
+                original?: { source?: string };
+                thumbnail?: { source?: string };
+              }
+            >;
+          };
+        };
+        for (const wp of Object.values(wData.query?.pages || {})) {
+          const img = wp.original?.source || wp.thumbnail?.source || "";
+          if (!img.includes("/wikipedia/commons/")) continue;
+          const lower = img.toLowerCase();
+          if (lower.endsWith(".svg") || lower.includes("logo") || lower.includes("flag")) continue;
+          if (usedUrls?.has(img)) continue;
+          usedUrls?.add(img);
+          return {
+            url: img,
+            alt: headline,
+            caption: headline,
+            credit: `Wikimedia Commons / ${wp.title || q}`,
+          };
+        }
       }
     } catch {
       // ignore
     }
   }
+
   return {
     url: fallbackUrl,
     alt: headline,
@@ -165,7 +242,13 @@ async function rewriteWithAi(
     previousContent?: string;
     gateFailures: string[];
   }
-): Promise<{ title?: string; subtitle?: string; excerpt?: string; content?: string } | null> {
+): Promise<{
+  title?: string;
+  subtitle?: string;
+  excerpt?: string;
+  content?: string;
+  imageSearchQuery?: string;
+} | null> {
   const retryBlock = retryContext?.gateFailures?.length
     ? `\n\nCRITICAL RETRY INSTRUCTION — Your previous draft FAILED the 13-Point SEO & AdSense Gate for these exact reasons:\n${retryContext.gateFailures
         .map((r) => `- ${r}`)
@@ -180,7 +263,8 @@ Mandatory Rules:
 - Headline must be 40-100 characters with NO external publisher suffix (do not add "- CNN", "- BBC", etc.).
 - Subtitle must be 40-150 characters; Excerpt must be 70-155 characters.
 - AdSense Safe: avoid sensationalism, graphic violence, hate, or unverified rumors.
-- Return JSON with keys: "title", "subtitle", "excerpt", "content" (Markdown).${retryBlock}
+- "imageSearchQuery": 2 to 4 concrete visual keywords to find an exact news photograph on Wikimedia Commons (e.g. "Sierra Nevada winter snowstorm", "United Nations Security Council chamber", "semiconductor silicon wafer").
+- Return JSON with keys: "title", "subtitle", "excerpt", "content" (Markdown), "imageSearchQuery".${retryBlock}
 
 Source Title: ${item.title}
 Source Publisher: ${item.publisher}
@@ -362,6 +446,7 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
     });
   }
 
+  const usedRunImages = new Set<string>();
   for (const { item, category, hash } of candidates) {
     const pool = NICHE_AUTHORS[category] || NICHE_AUTHORS.trending;
     const authorIdx = parseInt(hash.slice(0, 4), 16) % pool.length;
@@ -379,7 +464,7 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
 
     const featuredImage = item.mediaUrl
       ? { url: item.mediaUrl, alt: title, caption: `Photo via ${item.publisher}`, credit: item.publisher }
-      : await resolveWikiCommonsImage(title, author.fallbackImg);
+      : await resolveWikiCommonsImage(title, author.fallbackImg, ai?.imageSearchQuery, usedRunImages);
 
     const slug = slugify(title);
     const tags = [category.charAt(0).toUpperCase() + category.slice(1)];
