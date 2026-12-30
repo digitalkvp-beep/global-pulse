@@ -70,12 +70,29 @@ export function buildBreadcrumbJsonLd(
   };
 }
 
+export function buildWebSiteJsonLd() {
+  const baseUrl = getSiteUrl();
+  return {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: SITE_NAME,
+    url: baseUrl,
+    inLanguage: "en",
+    potentialAction: {
+      "@type": "SearchAction",
+      target: `${baseUrl}/search?q={search_term_string}`,
+      "query-input": "required name=search_term_string",
+    },
+  };
+}
+
 export function buildNewsArticleJsonLd(article: Article, author: Author | null) {
   const baseUrl = getSiteUrl();
   const articleUrl = `${baseUrl}/article/${article.slug}`;
   const imageUrl = article.featuredImage.url.startsWith("http")
     ? article.featuredImage.url
     : `${baseUrl}${article.featuredImage.url}`;
+  const wordCount = article.content.trim().split(/\s+/).filter(Boolean).length;
 
   return {
     "@context": "https://schema.org",
@@ -91,6 +108,8 @@ export function buildNewsArticleJsonLd(article: Article, author: Author | null) 
     dateModified: article.updatedAt || article.publishedAt,
     articleSection: article.category,
     keywords: article.tags.join(", "),
+    wordCount,
+    inLanguage: "en",
     author: [
       {
         "@type": "Person",

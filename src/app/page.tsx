@@ -6,7 +6,12 @@ import { ArticleCard } from "@/components/ArticleCard";
 import { AdSlot } from "@/components/AdSlot";
 import { ShareButtons } from "@/components/ShareButtons";
 import { getPublishedArticles, getTickerArticles } from "@/lib/repository";
-import { buildOrganizationJsonLd, formatDisplayDate, getSiteUrl } from "@/lib/seo";
+import {
+  buildOrganizationJsonLd,
+  buildWebSiteJsonLd,
+  formatDisplayDate,
+  getSiteUrl,
+} from "@/lib/seo";
 import { CATEGORIES } from "@/types/news";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +28,7 @@ export default async function HomePage() {
     getTickerArticles(10),
   ]);
   const orgJsonLd = buildOrganizationJsonLd();
+  const webSiteJsonLd = buildWebSiteJsonLd();
   const featured = articles.find((a) => a.isFeatured) ?? articles[0];
   const latestSidebar = articles
     .filter((a) => a.id !== featured?.id)
@@ -35,6 +41,10 @@ export default async function HomePage() {
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(orgJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(webSiteJsonLd) }}
       />
       <SiteHeader breakingArticles={breaking} />
 

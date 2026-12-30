@@ -47,7 +47,6 @@ export async function generateMetadata({
   return {
     title: article.seo.metaTitle || article.title,
     description: article.seo.metaDescription || article.excerpt,
-    keywords: article.tags,
     authors: [{ name: article.authorName, url: `${baseUrl}/author/${article.authorSlug}` }],
     alternates: { canonical: url },
     openGraph: {
@@ -288,7 +287,7 @@ export default async function ArticlePage({ params }: PageProps) {
                       <a
                         href={src.url}
                         target="_blank"
-                        rel="noopener noreferrer"
+                        rel="nofollow noopener noreferrer"
                         className="text-red-700 hover:underline font-medium"
                       >
                         {src.title}
