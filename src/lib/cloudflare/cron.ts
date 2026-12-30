@@ -269,18 +269,18 @@ async function rewriteWithAi(
   const retryBlock = retryContext?.gateFailures?.length
     ? `\n\nCRITICAL RETRY INSTRUCTION — Your previous draft FAILED the 13-Point SEO & AdSense Gate for these exact reasons:\n${retryContext.gateFailures
         .map((r) => `- ${r}`)
-        .join("\n")}\nFix EVERY single issue above in this rewrite. Ensure content is 350–500 words with 3 ## subheadings, excerpt is 70–155 characters, subtitle is 40–150 characters, and headline is 40–100 characters with NO publisher suffix.\nPrevious Headline: ${retryContext.previousTitle || ""}`
+        .join("\n")}\nFix EVERY single issue above in this rewrite. Ensure content is 650–850 words (minimum 600 words) with 3–4 ## subheadings, excerpt is 70–155 characters, subtitle is 40–150 characters, and headline is 40–100 characters with NO publisher suffix.\nPrevious Headline: ${retryContext.previousTitle || ""}`
     : "";
 
-  const prompt = `You are a senior journalist at Global Pulse Daily. Rewrite the following news dispatch into an original, value-added news article that strictly complies with Google News E-E-A-T, SEO, and Google AdSense policies.
+  const prompt = `You are a senior journalist at Global Pulse Daily. Rewrite the following news dispatch into an original, in-depth, value-added news article that strictly complies with Google News E-E-A-T, SEO, and Google AdSense policies.
 
 Mandatory Rules:
-- Write 350 to 500 words of original, neutral journalistic prose (NO copy-pasting from the source).
-- Include exactly 3 clear ## subheadings and short, readable paragraphs.
+- Write 650 to 850 words (strictly at least 620 words) of original, neutral journalistic prose with context, background, and key takeaways (NO copy-pasting from the source).
+- Include 3 to 4 clear ## subheadings and short, readable paragraphs.
 - Headline must be 40-100 characters with NO external publisher suffix (do not add "- CNN", "- BBC", etc.).
 - Subtitle must be 40-150 characters; Excerpt must be 70-155 characters.
 - AdSense Safe: avoid sensationalism, graphic violence, hate, or unverified rumors.
-- "imageSearchQuery": 2 to 4 concrete visual keywords to find an exact news photograph on Wikimedia Commons (e.g. "Sierra Nevada winter snowstorm", "United Nations Security Council chamber", "semiconductor silicon wafer").
+- "imageSearchQuery": 2 to 4 concrete visual keywords to find an exact news photograph (e.g. "Sierra Nevada winter snowstorm", "United Nations Security Council chamber", "semiconductor silicon wafer").
 - Return JSON with keys: "title", "subtitle", "excerpt", "content" (Markdown), "imageSearchQuery".${retryBlock}
 
 Source Title: ${item.title}

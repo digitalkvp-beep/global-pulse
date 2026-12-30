@@ -80,8 +80,8 @@ export function evaluateSeoPassGate(article: Partial<Article>): SeoGateResult {
   }
 
   const wordCount = content.split(/\s+/).filter(Boolean).length;
-  if (wordCount < 280) {
-    reasons.push(`Article too thin (${wordCount} words; minimum 280 required for AdSense).`);
+  if (wordCount < 600) {
+    reasons.push(`Article too thin (${wordCount} words; minimum 600 required for AdSense).`);
   }
 
   const headingCount = (content.match(/^##\s+/gm) || []).length;
