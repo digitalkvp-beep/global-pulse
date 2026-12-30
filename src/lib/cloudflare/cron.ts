@@ -1,5 +1,6 @@
 import { evaluateSeoPassGate, getDailyPublishSchedule } from "@/lib/seo-gate";
 import { getStoredGscSnapshot, syncGscSitemaps } from "@/lib/gsc";
+import { runIndexingAgent } from "@/lib/indexing-agent";
 import { updatePipelineStatus } from "@/lib/pipeline-status";
 import { slugify } from "@/lib/seo";
 import type { D1Database } from "@/lib/cloudflare/d1";
@@ -856,6 +857,20 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
     }
   } catch {
     // Non-fatal: keep cron healthy even if GSC API is temporarily unreachable
+  }
+
+  // Agent 5: Cross-check Articles & Web Stories indexing and submit unindexed URLs
+  try {
+    await updatePipelineStatus(db, {
+      state: "running",
+      stage: 4,
+      nodeId: "agent-indexer",
+      label: "Stage 4: Agent 5 checking & indexing unindexed articles & Web Stories...",
+      updatedAt: new Date().toISOString(),
+    });
+    await runIndexingAgent(env.GSC_SERVICE_ACCOUNT_JSON, 8);
+  } catch {
+    // Non-fatal
   }
 
   const finishedIso = new Date().toISOString();

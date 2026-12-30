@@ -5,6 +5,10 @@ import {
   syncGscSitemaps,
   type GscSyncSnapshot,
 } from "@/lib/gsc";
+import {
+  getIndexingReport,
+  type IndexingAgentReport,
+} from "@/lib/indexing-agent";
 
 export interface RealtimeEvent {
   slug: string;
@@ -85,6 +89,7 @@ export interface AnalyticsPayload {
     generatedAt: string;
   };
   gscSitemaps: GscSyncSnapshot | null;
+  indexingReport: IndexingAgentReport;
   publishedByDay: Array<{
     date: string;
     label: string;
@@ -575,6 +580,8 @@ export async function getAnalyticsData(): Promise<AnalyticsPayload> {
       articles: d.articles,
     }));
 
+  const indexingReport = await getIndexingReport();
+
   return {
     realtime: {
       viewsLast5Min,
@@ -620,6 +627,7 @@ export async function getAnalyticsData(): Promise<AnalyticsPayload> {
       generatedAt: now.toISOString(),
     },
     gscSitemaps,
+    indexingReport,
     publishedByDay,
   };
 }

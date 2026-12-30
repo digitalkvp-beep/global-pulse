@@ -285,6 +285,25 @@ export function WorkflowCanvas({
     },
     // Stage 4
     {
+      id: "agent-indexer",
+      stage: 4,
+      title: "Agent 5: Index Checker",
+      subtitle: "Articles & Web Stories",
+      schedule: "Every 1 hour",
+      status: "active",
+      badge: "Auto-Index",
+      description:
+        "Cross-checks every published article and Web Story via Google URL Inspection API; if not indexed, submits it for immediate indexing via Google Indexing API.",
+      details: [
+        "Checks both /article/* and /web-stories/*",
+        "Auto-submits unindexed URLs via URL_UPDATED",
+        "View live URL status table in /admin/analytics",
+      ],
+      linkHref: "/admin/analytics",
+      linkLabel: "View Index Status",
+      icon: FileSearch,
+    },
+    {
       id: "ga4-tracking",
       stage: 4,
       title: "GA4 + GTM + View Analytics",

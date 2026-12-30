@@ -60,6 +60,7 @@ export function AnalyticsDashboardClient({ initialData }: AnalyticsDashboardClie
   const [liveEnabled, setLiveEnabled] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [syncingGsc, setSyncingGsc] = useState(false);
+  const [runningIndexAgent, setRunningIndexAgent] = useState(false);
   const [selectedPublishDay, setSelectedPublishDay] = useState<string>(
     initialData.publishedByDay?.[0]?.date || ""
   );
@@ -93,6 +94,23 @@ export function AnalyticsDashboardClient({ initialData }: AnalyticsDashboardClie
       // Ignore transient network errors
     } finally {
       setSyncingGsc(false);
+    }
+  }, []);
+
+  const handleRunIndexAgent = useCallback(async () => {
+    setRunningIndexAgent(true);
+    try {
+      const res = await fetch("/api/admin/index-agent", { method: "POST" });
+      if (res.ok) {
+        const json = (await res.json()) as { report?: AnalyticsPayload["indexingReport"] };
+        if (json.report) {
+          setData((prev) => ({ ...prev, indexingReport: json.report ?? prev.indexingReport }));
+        }
+      }
+    } catch {
+      // Ignore transient network errors
+    } finally {
+      setRunningIndexAgent(false);
     }
   }, []);
 
@@ -1149,6 +1167,129 @@ export function AnalyticsDashboardClient({ initialData }: AnalyticsDashboardClie
         ) : (
           <p className="text-xs text-stone-400">
             Click &quot;Sync Sitemaps Now&quot; to fetch live Google Search Console sitemap status.
+          </p>
+        )}
+      </div>
+
+      {/* Agent 5: Google Index Checker & Auto-Submitter */}
+      <div className="bg-white rounded-xl p-5 border border-stone-200 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-red-600" />
+              Agent 5: Google Index Checker &amp; Auto-Submitter (Articles + Web Stories)
+            </h2>
+            <p className="text-xs text-stone-500 mt-0.5">
+              Runs automatically every hour to inspect Articles &amp; Web Stories and submit any unindexed URLs to Google.
+            </p>
+          </div>
+          <button
+            onClick={handleRunIndexAgent}
+            disabled={runningIndexAgent}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-700 text-white text-xs font-semibold hover:bg-red-800 disabled:opacity-50 cursor-pointer shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${runningIndexAgent ? "animate-spin" : ""}`} />
+            {runningIndexAgent ? "Checking & Indexing..." : "Check & Index URLs Now"}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200">
+            <div className="text-emerald-700 font-semibold">Indexed</div>
+            <div className="text-xl font-bold text-emerald-900 mt-0.5">
+              {data.indexingReport?.indexedCount ?? 0}
+            </div>
+          </div>
+          <div className="p-3 rounded-lg bg-blue-50 border border-blue-200">
+            <div className="text-blue-700 font-semibold">Submitted for Indexing</div>
+            <div className="text-xl font-bold text-blue-900 mt-0.5">
+              {data.indexingReport?.submittedCount ?? 0}
+            </div>
+          </div>
+          <div className="p-3 rounded-lg bg-amber-50 border border-amber-200">
+            <div className="text-amber-700 font-semibold">Not Indexed</div>
+            <div className="text-xl font-bold text-amber-900 mt-0.5">
+              {data.indexingReport?.notIndexedCount ?? 0}
+            </div>
+          </div>
+          <div className="p-3 rounded-lg bg-stone-50 border border-stone-200">
+            <div className="text-stone-600 font-semibold">Needs Owner Perm</div>
+            <div className="text-xl font-bold text-stone-900 mt-0.5">
+              {data.indexingReport?.permissionNeededCount ?? 0}
+            </div>
+          </div>
+        </div>
+
+        {(data.indexingReport?.permissionNeededCount ?? 0) > 0 && (
+          <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
+            <strong>Action Needed for Full Auto-Indexing:</strong> Add{" "}
+            <code className="font-mono">
+              {data.indexingReport.serviceAccountEmail ||
+                "firebase-adminsdk-fbsvc@global-pulse-a5a0e.iam.gserviceaccount.com"}
+            </code>{" "}
+            as <strong>Owner</strong> in Google Search Console (Settings → Users and permissions) and
+            enable the <strong>Web Search Indexing API</strong> (`indexing.googleapis.com`) in Google Cloud.
+          </div>
+        )}
+
+        {data.indexingReport?.records && data.indexingReport.records.length > 0 ? (
+          <div className="overflow-x-auto max-h-72 overflow-y-auto border border-stone-200 rounded-lg">
+            <table className="w-full text-xs">
+              <thead className="bg-stone-50 sticky top-0">
+                <tr className="text-left text-stone-500 border-b border-stone-200">
+                  <th className="py-2 px-3 font-semibold">Type</th>
+                  <th className="py-2 px-3 font-semibold">URL / Title</th>
+                  <th className="py-2 px-3 font-semibold">Status</th>
+                  <th className="py-2 px-3 font-semibold">Coverage</th>
+                  <th className="py-2 px-3 font-semibold text-right">Checked</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-100">
+                {data.indexingReport.records.slice(0, 30).map((rec) => (
+                  <tr key={rec.url} className="hover:bg-stone-50">
+                    <td className="py-2 px-3 capitalize font-medium text-stone-600 whitespace-nowrap">
+                      {rec.type}
+                    </td>
+                    <td className="py-2 px-3 max-w-xs">
+                      <a
+                        href={rec.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-medium text-stone-900 hover:text-red-700 line-clamp-1"
+                      >
+                        {rec.title}
+                      </a>
+                      <div className="text-[10px] text-stone-400 truncate">{rec.url}</div>
+                    </td>
+                    <td className="py-2 px-3 whitespace-nowrap">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          rec.status === "indexed"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : rec.status === "submitted"
+                            ? "bg-blue-100 text-blue-800"
+                            : rec.status === "permission_needed"
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-stone-100 text-stone-700"
+                        }`}
+                      >
+                        {rec.status.replace("_", " ")}
+                      </span>
+                    </td>
+                    <td className="py-2 px-3 text-[11px] text-stone-600 max-w-xs truncate">
+                      {rec.coverageState}
+                    </td>
+                    <td className="py-2 px-3 text-right text-[11px] text-stone-500 whitespace-nowrap">
+                      {formatRelativeTime(rec.lastCheckedAt)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-xs text-stone-400">
+            Click &quot;Check &amp; Index URLs Now&quot; to inspect your Articles &amp; Web Stories.
           </p>
         )}
       </div>
