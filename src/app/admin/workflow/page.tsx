@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getAdminSession } from "@/lib/admin-auth";
 import {
+  getAuthors,
   getPublishedArticles,
   getAutomationSettings,
   getDashboardStats,
@@ -38,6 +39,7 @@ export default async function AdminWorkflowPage() {
     seoGrowthReport,
     storedSupervisor,
     allArticles,
+    authors,
   ] = await Promise.all([
     getDashboardStats(),
     getFeedSources(),
@@ -50,8 +52,10 @@ export default async function AdminWorkflowPage() {
     getSeoGrowthReport(),
     getStoredSupervisorReport(),
     getPublishedArticles({ limit: 8 }),
+    getAuthors(),
   ]);
 
+  const authorMap = new Map(authors.map((au) => [au.id, au.name]));
   const supervisorReport = storedSupervisor ?? (await runSupervisorAgent());
   const recentPublished = allArticles
     .slice(0, 8)
@@ -60,7 +64,7 @@ export default async function AdminWorkflowPage() {
       title: a.title,
       slug: a.slug,
       category: a.category,
-      authorName: a.author.name,
+      authorName: authorMap.get(a.authorId) || "Global Pulse Desk",
       publishedAt: a.publishedAt,
     }));
 
