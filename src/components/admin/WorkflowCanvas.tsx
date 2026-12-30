@@ -1295,24 +1295,59 @@ export function WorkflowCanvas({
               </div>
             </div>
 
+            {seoGrowthReport?.lastActionSummary && (
+              <div
+                className={`p-2.5 rounded-lg border text-[11px] font-medium ${
+                  seoGrowthReport.lastTriggerReason === "views_drop_recovery"
+                    ? "bg-amber-50 border-amber-200 text-amber-900"
+                    : "bg-emerald-50 border-emerald-200 text-emerald-900"
+                }`}
+              >
+                <strong>Last Action:</strong> {seoGrowthReport.lastActionSummary}
+              </div>
+            )}
+
             {seoGrowthReport?.recentBoosts && seoGrowthReport.recentBoosts.length > 0 ? (
               <div className="space-y-2 max-h-64 overflow-y-auto">
-                {seoGrowthReport.recentBoosts.slice(0, 8).map((item) => (
-                  <div
-                    key={`${item.id}-${item.boostedAt}`}
-                    className="p-2.5 rounded-lg border border-stone-200 bg-stone-50/70 text-xs space-y-1"
-                  >
-                    <div className="font-semibold text-stone-900 line-clamp-1">{item.metaTitle || item.title}</div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500">
-                      <span>
-                        Keyword: <strong className="text-stone-700">{item.focusKeyword || "—"}</strong>
-                      </span>
-                      <span>
-                        {item.internalLinksCount} internal links • {formatRelativeTime(item.boostedAt)}
-                      </span>
+                {seoGrowthReport.recentBoosts.slice(0, 8).map((item) => {
+                  const before = item.viewsBefore ?? 0;
+                  const after = item.viewsAfter ?? before;
+                  const delta = after - before;
+                  return (
+                    <div
+                      key={`${item.id}-${item.boostedAt}`}
+                      className="p-2.5 rounded-lg border border-stone-200 bg-stone-50/70 text-xs space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="font-semibold text-stone-900 line-clamp-1">
+                          {item.metaTitle || item.title}
+                        </div>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                            delta > 0
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-stone-200 text-stone-700"
+                          }`}
+                        >
+                          {before} → {after} views {delta > 0 ? `(+${delta})` : ""}
+                        </span>
+                      </div>
+                      {item.actionSummary && (
+                        <div className="text-[11px] text-stone-600">
+                          Changes: <strong>{item.actionSummary}</strong>
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500">
+                        <span>
+                          Keyword: <strong className="text-stone-700">{item.focusKeyword || "—"}</strong>
+                        </span>
+                        <span>
+                          {item.internalLinksCount} internal links • {formatRelativeTime(item.boostedAt)}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             ) : (
               <p className="text-xs text-stone-400">
@@ -1330,7 +1365,7 @@ export function WorkflowCanvas({
                   Agent 7: Supervisor &amp; WhatsApp Alerts
                 </h3>
                 <p className="text-xs text-stone-500">
-                  Monitors all 6 subsystems 24/7 and sends digests to WhatsApp (every 6h or immediately on errors).
+                  Monitors all 7 subsystems 24/7 (including Daily Views &amp; Revenue Drops) and sends WhatsApp digests.
                 </p>
               </div>
               <span
@@ -1345,6 +1380,27 @@ export function WorkflowCanvas({
                 Health: {supervisorReport?.healthScore ?? 0}%
               </span>
             </div>
+
+            {supervisorReport?.viewsMonitor && (
+              <div
+                className={`p-3 rounded-lg border text-xs space-y-1 ${
+                  supervisorReport.viewsMonitor.isDropAlert
+                    ? "bg-red-50 border-red-200 text-red-900"
+                    : "bg-blue-50 border-blue-200 text-blue-900"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
+                  <span>Daily Views &amp; Revenue Monitor</span>
+                  <span>
+                    Today: {supervisorReport.viewsMonitor.todayViews} views ($
+                    {supervisorReport.viewsMonitor.revenueTodayUsd.toFixed(2)}) · Yest:{" "}
+                    {supervisorReport.viewsMonitor.yesterdayViews} views ($
+                    {supervisorReport.viewsMonitor.revenueYesterdayUsd.toFixed(2)})
+                  </span>
+                </div>
+                <div className="text-[11px]">{supervisorReport.viewsMonitor.alertMessage}</div>
+              </div>
+            )}
 
             <div className="space-y-1.5">
               {(supervisorReport?.checks ?? []).map((chk) => (

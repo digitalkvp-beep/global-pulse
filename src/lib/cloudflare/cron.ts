@@ -939,7 +939,7 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
       label: "Stage 4: Agent 6 optimizing SEO metadata & internal links for views...",
       updatedAt: new Date().toISOString(),
     });
-    await runSeoGrowthAgent(env, 3);
+    await runSeoGrowthAgent(env, 3, "scheduled");
   } catch {
     // Non-fatal
   }
@@ -949,7 +949,7 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
     state: "idle",
     stage: 0,
     nodeId: "cron-trigger",
-    label: "Idle — Waiting for next hourly Cron (0 * * * *)",
+    label: "Idle — Waiting for next 30m Cron (*/30 * * * *)",
     updatedAt: finishedIso,
     lastRunAt: finishedIso,
     lastSummary: {
@@ -960,12 +960,19 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
     },
   });
 
-  // Agent 7: Supervisor & Watchdog Audit + WhatsApp Alert
+  // Agent 7: Supervisor & Watchdog Audit + Daily Views/Revenue Drop Recovery + WhatsApp Alert
   try {
-    await runSupervisorAgent({
+    const supReport = await runSupervisorAgent({
       forceWhatsApp: false,
       hasAiKey: Boolean(env.GEMINI_API_KEY || env.OPENAI_API_KEY),
     });
+    if (supReport.viewsMonitor?.isDropAlert) {
+      await runSeoGrowthAgent(env, 5, "views_drop_recovery");
+      await runSupervisorAgent({
+        forceWhatsApp: false,
+        hasAiKey: Boolean(env.GEMINI_API_KEY || env.OPENAI_API_KEY),
+      });
+    }
   } catch {
     // Non-fatal
   }

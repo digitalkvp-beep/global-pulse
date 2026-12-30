@@ -20,11 +20,23 @@ export interface WhatsAppConfig {
   lastSendStatus?: string;
 }
 
+export interface ViewsRevenueMonitor {
+  todayViews: number;
+  yesterdayViews: number;
+  expectedTodayByNow: number;
+  dropPct: number;
+  revenueTodayUsd: number;
+  revenueYesterdayUsd: number;
+  isDropAlert: boolean;
+  alertMessage: string;
+}
+
 export interface SupervisorReport {
   overallStatus: "healthy" | "warning" | "attention_needed";
   healthScore: number;
   checkedAt: string;
   checks: SupervisorCheck[];
+  viewsMonitor?: ViewsRevenueMonitor;
   whatsappText: string;
   whatsappConfig: WhatsAppConfig;
 }
@@ -202,6 +214,7 @@ export async function runSupervisorAgent(options?: {
   let publishedTotal = 0;
   let draftsTotal = 0;
   let todayViews = 0;
+  let yesterdayViews = 0;
   let totalViews = 0;
 
   if (d1) {
@@ -221,15 +234,48 @@ export async function runSupervisorAgent(options?: {
       }
 
       const todayPrefix = nowIso.slice(0, 10);
-      const vRow = await d1
-        .prepare("SELECT COUNT(*) as cnt FROM view_events WHERE viewedAt >= ?")
-        .bind(todayPrefix)
-        .first<{ cnt: number }>();
+      const yestDate = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+      const [vRow, yRow] = await Promise.all([
+        d1
+          .prepare("SELECT COUNT(*) as cnt FROM view_events WHERE viewedAt >= ?")
+          .bind(todayPrefix)
+          .first<{ cnt: number }>(),
+        d1
+          .prepare("SELECT COUNT(*) as cnt FROM view_events WHERE viewedAt >= ? AND viewedAt < ?")
+          .bind(yestDate, todayPrefix)
+          .first<{ cnt: number }>(),
+      ]);
       todayViews = Number(vRow?.cnt || 0);
+      yesterdayViews = Number(yRow?.cnt || 0);
     } catch {
       // ignore
     }
   }
+
+  const nowDate = new Date();
+  const utcHours = Math.max(1, nowDate.getUTCHours() + nowDate.getUTCMinutes() / 60);
+  const expectedTodayByNow = Math.round(yesterdayViews * (utcHours / 24));
+  const dropPct =
+    expectedTodayByNow > 0
+      ? Math.round(((todayViews - expectedTodayByNow) / expectedTodayByNow) * 100)
+      : 0;
+  const isDropAlert =
+    utcHours >= 4 && yesterdayViews >= 20 && todayViews < expectedTodayByNow * 0.75;
+  const blendedRpm = 3.85;
+  const revenueTodayUsd = Math.round(((todayViews / 1000) * blendedRpm) * 1000) / 1000;
+  const revenueYesterdayUsd = Math.round(((yesterdayViews / 1000) * blendedRpm) * 1000) / 1000;
+  const viewsMonitor: ViewsRevenueMonitor = {
+    todayViews,
+    yesterdayViews,
+    expectedTodayByNow,
+    dropPct,
+    revenueTodayUsd,
+    revenueYesterdayUsd,
+    isDropAlert,
+    alertMessage: isDropAlert
+      ? `Views pace is ${Math.abs(dropPct)}% below yesterday (${todayViews} vs ~${expectedTodayByNow} expected by now). Agent 6 SEO Recovery triggered.`
+      : `Views pace healthy (${todayViews} today vs ${yesterdayViews} yesterday full day).`,
+  };
 
   // 1. Hourly Cron Check
   const lastRunMs = pipeline.lastRunAt ? new Date(pipeline.lastRunAt).getTime() : 0;
@@ -282,7 +328,7 @@ export async function runSupervisorAgent(options?: {
   checks.push({
     name: "Agent 6 (SEO Views Booster)",
     status: seoGrowth.totalBoostedAllTime > 0 ? "ok" : "warning",
-    detail: `${seoGrowth.totalBoostedAllTime} articles SEO-boosted (last run: ${seoGrowth.lastRunCount})`,
+    detail: `${seoGrowth.totalBoostedAllTime} boosted (${seoGrowth.lastTriggerReason === "views_drop_recovery" ? "Recovery Mode" : "Scheduled"})`,
   });
 
   // 6. GSC Sitemaps
@@ -296,6 +342,13 @@ export async function runSupervisorAgent(options?: {
     detail: gscSnap
       ? `${gscSnap.sitemaps.length} sitemaps healthy (${gscErrors} errors)`
       : "Pending first GSC sync",
+  });
+
+  // 7. Daily Views & Revenue Drop Monitor
+  checks.push({
+    name: "Daily Views & Revenue",
+    status: isDropAlert ? (todayViews < expectedTodayByNow * 0.5 ? "error" : "warning") : "ok",
+    detail: viewsMonitor.alertMessage,
   });
 
   const okCount = checks.filter((c) => c.status === "ok").length;
@@ -313,27 +366,37 @@ export async function runSupervisorAgent(options?: {
     hour12: true,
   });
 
+  const latestBoost = seoGrowth.recentBoosts?.[0];
+  const boostResultLine = latestBoost
+    ? `Latest Result: ${latestBoost.title.slice(0, 42)}... (${latestBoost.viewsBefore ?? 0} -> ${latestBoost.viewsAfter ?? 0} views)`
+    : "";
+
   const whatsappText = [
     `*Global Pulse Daily — Supervisor Update* (${istTime} IST)`,
     `Health: *${healthScore}%* (${overallStatus.toUpperCase()})`,
-    `Views Today: *${todayViews}* | All-Time: *${totalViews}*`,
-    `Live Posts: *${publishedTotal}* | Drafts: *${draftsTotal}*`,
-    `SEO Boosted (Agent 6): *${seoGrowth.totalBoostedAllTime}*`,
-    `Indexed (Agent 5): *${indexReport.indexedCount}* | Submitted: *${indexReport.submittedCount}*`,
+    `Views Today: *${todayViews}* (Yest: ${yesterdayViews}, Pace: ${dropPct >= 0 ? "+" : ""}${dropPct}%) | Est Rev: *$${revenueTodayUsd.toFixed(2)}*`,
+    isDropAlert ? `🚨 *DROP ALERT:* ${viewsMonitor.alertMessage}` : "",
+    seoGrowth.lastActionSummary ? `⚡ *Agent 6 Action:* ${seoGrowth.lastActionSummary}` : "",
+    boostResultLine ? `📈 *${boostResultLine}*` : "",
+    `Live Posts: *${publishedTotal}* | Indexed: *${indexReport.indexedCount}* | Submitted: *${indexReport.submittedCount}*`,
     ``,
     ...checks.map(
       (c) => `${c.status === "ok" ? "✅" : c.status === "warning" ? "⚠️" : "❌"} ${c.name}: ${c.detail}`
     ),
     ``,
-    `Dashboard: https://globalpulsedaily.co.in/admin/analytics`,
-  ].join("\n");
+    `Workflow: https://globalpulsedaily.co.in/admin/workflow`,
+  ]
+    .filter(Boolean)
+    .join("\n");
 
-  // Auto-send WhatsApp if configured (throttled to 6h for routine healthy updates, immediate if forced or error)
+  // Auto-send WhatsApp if configured (throttled to 6h for routine, 4h for drop alerts, immediate if forced or error)
   const lastSentMs = waCfg.lastSentAt ? new Date(waCfg.lastSentAt).getTime() : 0;
   const shouldSend =
     options?.forceWhatsApp ||
     (waCfg.enabled &&
-      (overallStatus === "attention_needed" || Date.now() - lastSentMs >= 6 * 3600000));
+      (overallStatus === "attention_needed" ||
+        (isDropAlert && Date.now() - lastSentMs >= 4 * 3600000) ||
+        Date.now() - lastSentMs >= 6 * 3600000));
 
   let updatedWaCfg = waCfg;
   if (shouldSend) {
@@ -351,6 +414,7 @@ export async function runSupervisorAgent(options?: {
     healthScore,
     checkedAt: nowIso,
     checks,
+    viewsMonitor,
     whatsappText,
     whatsappConfig: updatedWaCfg,
   };

@@ -5,6 +5,8 @@ export interface SeoGrowthReport {
   totalBoostedAllTime: number;
   lastRunCount: number;
   lastRunAt: string;
+  lastTriggerReason?: "scheduled" | "views_drop_recovery";
+  lastActionSummary?: string;
   recentBoosts: Array<{
     id: string;
     title: string;
@@ -12,6 +14,10 @@ export interface SeoGrowthReport {
     focusKeyword: string;
     internalLinksCount: number;
     boostedAt: string;
+    viewsBefore?: number;
+    viewsAfter?: number;
+    actionSummary?: string;
+    triggerReason?: "scheduled" | "views_drop_recovery";
   }>;
 }
 
@@ -56,7 +62,8 @@ export async function getSeoGrowthReport(): Promise<SeoGrowthReport> {
 
 export async function runSeoGrowthAgent(
   env: Pick<CronEnv, "GEMINI_API_KEY" | "OPENAI_API_KEY">,
-  maxPerRun = 3
+  maxPerRun = 3,
+  triggerReason: "scheduled" | "views_drop_recovery" = "scheduled"
 ): Promise<SeoGrowthReport> {
   const d1 = await getD1Database();
   if (!d1) return getSeoGrowthReport();
@@ -200,15 +207,30 @@ Return strictly valid JSON with keys:
       internalLinks: relatedLinks.length > 0 ? relatedLinks : parsedSeo.internalLinks || [],
     };
 
+    const promoteBreaking =
+      triggerReason === "views_drop_recovery" && newBoosts.length === 0;
+
     await d1
       .prepare(
-        `UPDATE articles
-         SET seo = ?, tags = ?, updatedAt = ?
-         WHERE id = ?`
+        promoteBreaking
+          ? `UPDATE articles
+             SET seo = ?, tags = ?, isBreaking = 1, updatedAt = ?
+             WHERE id = ?`
+          : `UPDATE articles
+             SET seo = ?, tags = ?, updatedAt = ?
+             WHERE id = ?`
       )
       .bind(JSON.stringify(updatedSeo), JSON.stringify(nextTags), nowIso, art.id)
       .run();
 
+    const changesList = [
+      nextMetaTitle !== parsedSeo.metaTitle ? "CTR metaTitle" : "metaTitle verified",
+      nextMetaDesc !== parsedSeo.metaDescription ? "metaDescription" : null,
+      `${updatedSeo.internalLinks.length} internal links`,
+      promoteBreaking ? "promoted to Breaking Ticker" : null,
+    ].filter(Boolean);
+
+    const beforeViews = Number(art.views || 0);
     newBoosts.push({
       id: art.id,
       title: art.title,
@@ -216,14 +238,33 @@ Return strictly valid JSON with keys:
       focusKeyword: nextFocusKw,
       internalLinksCount: updatedSeo.internalLinks.length,
       boostedAt: nowIso,
+      viewsBefore: beforeViews,
+      viewsAfter: beforeViews,
+      actionSummary: changesList.join(" + "),
+      triggerReason,
     });
   }
+
+  // Refresh viewsAfter on prior boosts so Before -> After results stay live
+  const viewsMap = new Map(list.map((a) => [a.id, Number(a.views || 0)]));
+  const refreshedPrev = prev.recentBoosts.map((b) => ({
+    ...b,
+    viewsBefore: b.viewsBefore ?? 0,
+    viewsAfter: viewsMap.has(b.id) ? viewsMap.get(b.id)! : (b.viewsAfter ?? b.viewsBefore ?? 0),
+  }));
+
+  const lastActionSummary =
+    triggerReason === "views_drop_recovery"
+      ? `Views Drop Recovery: boosted ${newBoosts.length} articles (CTR titles, keywords, internal links + Breaking Ticker promotion).`
+      : `Scheduled Hourly Boost: upgraded ${newBoosts.length} articles' meta tags, keywords & internal links.`;
 
   const report: SeoGrowthReport = {
     totalBoostedAllTime: prev.totalBoostedAllTime + newBoosts.length,
     lastRunCount: newBoosts.length,
     lastRunAt: nowIso,
-    recentBoosts: [...newBoosts, ...prev.recentBoosts].slice(0, 15),
+    lastTriggerReason: triggerReason,
+    lastActionSummary,
+    recentBoosts: [...newBoosts, ...refreshedPrev].slice(0, 15),
   };
 
   await d1
