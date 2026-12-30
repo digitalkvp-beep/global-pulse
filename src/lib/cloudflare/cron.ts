@@ -115,114 +115,95 @@ function parseRssItems(xml: string): ParsedRssItem[] {
   return items;
 }
 
-async function resolveWikiCommonsImage(
+async function resolveGoogleSearchImage(
   headline: string,
   fallbackUrl: string,
-  searchQuery?: string,
+  env: CronEnv,
   usedUrls?: Set<string>
 ): Promise<{ url: string; alt: string; caption: string; credit: string }> {
-  const queries: string[] = [];
-  if (searchQuery && searchQuery.trim().length >= 3) {
-    queries.push(searchQuery.trim());
-    const shorter = searchQuery.trim().split(/\s+/).slice(0, 2).join(" ");
-    if (shorter && shorter !== searchQuery.trim()) queries.push(shorter);
-  }
-  const properNouns = headline.match(/\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2}\b/g) || [];
-  for (const entity of properNouns.slice(0, 3)) {
-    if (entity.length >= 4 && !queries.includes(entity)) queries.push(entity);
-  }
-
-  for (const q of queries) {
+  if (env.GEMINI_API_KEY) {
     try {
-      const commonsUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(
-        q
-      )}&gsrlimit=8&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=1200&format=json&origin=*`;
-      const cResp = await fetch(commonsUrl, {
-        headers: { "User-Agent": "GlobalPulseBot/1.0 (https://globalpulsedaily.co.in)" },
-      });
-      if (cResp.ok) {
-        const cData = (await cResp.json()) as {
-          query?: {
-            pages?: Record<
-              string,
+      const resp = await fetch(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": env.GEMINI_API_KEY,
+          },
+          body: JSON.stringify({
+            contents: [
               {
-                title?: string;
-                imageinfo?: Array<{
-                  url?: string;
-                  thumburl?: string;
-                  mime?: string;
-                  width?: number;
-                  height?: number;
-                }>;
-              }
-            >;
-          };
-        };
-        for (const p of Object.values(cData.query?.pages || {})) {
-          const t = (p.title || "").toLowerCase();
-          if (
-            t.includes("logo") ||
-            t.includes("poster") ||
-            t.includes("album") ||
-            t.includes("icon") ||
-            t.includes("flag") ||
-            t.endsWith(".svg") ||
-            t.endsWith(".pdf")
-          ) {
-            continue;
-          }
-          const info = p.imageinfo?.[0];
-          if (!info || (info.mime !== "image/jpeg" && info.mime !== "image/png")) continue;
-          if ((info.width || 0) < 600 || (info.height || 0) < 350) continue;
-          const img = info.thumburl || info.url || "";
-          if (!img || usedUrls?.has(img)) continue;
-          usedUrls?.add(img);
-          const cleanTitle = (p.title || q).replace(/^File:/i, "").replace(/\.[^.]+$/, "");
-          return {
-            url: img,
-            alt: headline,
-            caption: headline,
-            credit: `Wikimedia Commons / ${cleanTitle}`,
-          };
+                parts: [
+                  {
+                    text: `Find live news articles and photo coverage for: ${headline}`,
+                  },
+                ],
+              },
+            ],
+            tools: [{ google_search: {} }],
+          }),
         }
-      }
+      );
 
-      const wikiUrl = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(
-        q
-      )}&gsrlimit=5&prop=pageimages&piprop=original|thumbnail&pithumbsize=1200&format=json&origin=*`;
-      const wResp = await fetch(wikiUrl, {
-        headers: { "User-Agent": "GlobalPulseBot/1.0 (https://globalpulsedaily.co.in)" },
-      });
-      if (wResp.ok) {
-        const wData = (await wResp.json()) as {
-          query?: {
-            pages?: Record<
-              string,
-              {
-                title?: string;
-                original?: { source?: string };
-                thumbnail?: { source?: string };
-              }
-            >;
-          };
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          candidates?: Array<{
+            groundingMetadata?: {
+              groundingChunks?: Array<{
+                web?: { uri?: string; title?: string };
+              }>;
+            };
+          }>;
         };
-        for (const wp of Object.values(wData.query?.pages || {})) {
-          const img = wp.original?.source || wp.thumbnail?.source || "";
-          if (!img.includes("/wikipedia/commons/")) continue;
-          const lower = img.toLowerCase();
-          if (lower.endsWith(".svg") || lower.includes("logo") || lower.includes("flag")) continue;
-          if (usedUrls?.has(img)) continue;
-          usedUrls?.add(img);
-          return {
-            url: img,
-            alt: headline,
-            caption: headline,
-            credit: `Wikimedia Commons / ${wp.title || q}`,
-          };
+        const chunks =
+          data.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+        for (const ch of chunks.slice(0, 6)) {
+          const pageUri = ch.web?.uri;
+          const sourceTitle = ch.web?.title || "News Source";
+          if (!pageUri) continue;
+          try {
+            const pageResp = await fetch(pageUri, {
+              redirect: "follow",
+              headers: {
+                "User-Agent":
+                  "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+              },
+            });
+            if (!pageResp.ok) continue;
+            const html = await pageResp.text();
+            const og =
+              html.match(
+                /<meta[^>]+(?:property=["']og:image["']|name=["']twitter:image["'])[^>]+content=["']([^"']+)["']/i
+              )?.[1] ||
+              html.match(
+                /<meta[^>]+content=["']([^"']+)["'][^>]+(?:property=["']og:image["']|name=["']twitter:image["'])/i
+              )?.[1];
+            if (!og || !og.startsWith("http")) continue;
+            const lower = og.toLowerCase();
+            if (
+              lower.includes("logo") ||
+              lower.includes("favicon") ||
+              lower.includes("default-avatar") ||
+              lower.endsWith(".svg")
+            ) {
+              continue;
+            }
+            if (usedUrls?.has(og)) continue;
+            usedUrls?.add(og);
+            return {
+              url: og,
+              alt: headline,
+              caption: `${headline} (${sourceTitle})`,
+              credit: `Google Search / ${sourceTitle}`,
+            };
+          } catch {
+            // Try next grounded URL
+          }
         }
       }
     } catch {
-      // ignore
+      // Fall back below
     }
   }
 
@@ -464,7 +445,7 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
 
     const featuredImage = item.mediaUrl
       ? { url: item.mediaUrl, alt: title, caption: `Photo via ${item.publisher}`, credit: item.publisher }
-      : await resolveWikiCommonsImage(title, author.fallbackImg, ai?.imageSearchQuery, usedRunImages);
+      : await resolveGoogleSearchImage(title, author.fallbackImg, env, usedRunImages);
 
     const slug = slugify(title);
     const tags = [category.charAt(0).toUpperCase() + category.slice(1)];
