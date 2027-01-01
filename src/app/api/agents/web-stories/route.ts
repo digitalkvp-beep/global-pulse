@@ -46,12 +46,12 @@ export async function POST(req: Request) {
       authorSlug: body.authorSlug || "sofia-alvarez",
       articleSlug: body.articleSlug,
       slides: body.slides.slice(0, 8),
-      status: "published",
+      status: "draft",
       publishedAt: new Date().toISOString(),
       views: 0,
     };
 
-    const saved = await saveWebStory(story);
+    const saved = await saveWebStory(story, { isAutomated: true });
     return NextResponse.json(
       { id: saved.id, webStoriesToday: todayCount + 1, story: saved },
       { status: 201 }

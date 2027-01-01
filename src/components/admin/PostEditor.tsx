@@ -89,6 +89,25 @@ export function PostEditor({ article, authors }: PostEditorProps) {
     article?.seo.focusKeyword ?? ""
   );
 
+  // Required Editor Attestations before publication
+  const [sourcesVerified, setSourcesVerified] = useState(
+    article?.attestations?.sourcesVerified ?? false
+  );
+  const [originalValueConfirmed, setOriginalValueConfirmed] = useState(
+    article?.attestations?.originalValueConfirmed ?? false
+  );
+  const [imageRightsConfirmed, setImageRightsConfirmed] = useState(
+    article?.attestations?.imageRightsConfirmed ?? false
+  );
+  const [bylineAccurate, setBylineAccurate] = useState(
+    article?.attestations?.bylineAccurate ?? false
+  );
+  const allAttested =
+    sourcesVerified &&
+    originalValueConfirmed &&
+    imageRightsConfirmed &&
+    bylineAccurate;
+
   const [previewMode, setPreviewMode] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -129,6 +148,12 @@ export function PostEditor({ article, authors }: PostEditorProps) {
       setError("Headline is required.");
       return;
     }
+    if (targetStatus === "published" && article?.status !== "published" && !allAttested) {
+      setError(
+        "All 4 Editor Attestations must be confirmed before publishing."
+      );
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
@@ -163,6 +188,14 @@ export function PostEditor({ article, authors }: PostEditorProps) {
           focusKeyword: focusKeyword.trim(),
           internalLinks: article?.seo.internalLinks,
         },
+        attestations: allAttested
+          ? {
+              sourcesVerified,
+              originalValueConfirmed,
+              imageRightsConfirmed,
+              bylineAccurate,
+            }
+          : undefined,
       };
 
       const res = await fetch(
@@ -517,6 +550,56 @@ export function PostEditor({ article, authors }: PostEditorProps) {
               </label>
             </div>
 
+            <div className="p-3 rounded-md bg-amber-50/70 border border-amber-200 space-y-2 text-[11px] text-stone-800">
+              <div className="font-bold text-amber-950 uppercase tracking-wider text-[10px]">
+                Editor Attestations (Required to Publish)
+              </div>
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={sourcesVerified}
+                  onChange={(e) => setSourcesVerified(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>Direct supporting source URLs &amp; facts verified</span>
+              </label>
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={originalValueConfirmed}
+                  onChange={(e) => setOriginalValueConfirmed(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>Original journalistic value confirmed</span>
+              </label>
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={imageRightsConfirmed}
+                  onChange={(e) => setImageRightsConfirmed(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>Image rights &amp; attribution verified</span>
+              </label>
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={bylineAccurate}
+                  onChange={(e) => setBylineAccurate(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>Accurate byline confirmed</span>
+              </label>
+              <p className="text-[10px] text-amber-900/90 leading-snug pt-1 border-t border-amber-200">
+                Attestations are recorded with your editor account and are not automated proof of truth or AdSense approval.
+              </p>
+              {article?.attestations?.attestedBy && (
+                <p className="text-[10px] text-emerald-800 font-medium">
+                  Last attested by {article.attestations.attestedBy}
+                </p>
+              )}
+            </div>
+
             <div className="grid grid-cols-2 gap-2 pt-2">
               <button
                 type="button"
@@ -529,7 +612,7 @@ export function PostEditor({ article, authors }: PostEditorProps) {
               </button>
               <button
                 type="button"
-                disabled={saving}
+                disabled={saving || (article?.status !== "published" && !allAttested)}
                 onClick={() => saveWithStatus("published")}
                 className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
               >

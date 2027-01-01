@@ -47,9 +47,10 @@ export async function POST(req: Request) {
           { status: 401 }
         );
       }
+      // Shared passcode does not verify individual identity; ignore self-declared body.email.
       sessionPayload = {
-        uid: "newsroom-chief-editor",
-        email: body.email || "editor@globalpulsedaily.co.in",
+        uid: "shared-admin-passcode",
+        email: "shared-admin (passcode-authenticated)",
         mode: "demo" as const,
         exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
       };

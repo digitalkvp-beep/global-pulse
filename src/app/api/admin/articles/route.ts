@@ -1,13 +1,22 @@
 import { NextResponse } from "next/server";
-import { getAdminSession } from "@/lib/admin-auth";
+import {
+  getAdminSession,
+  getVerifiedEditorIdentity,
+} from "@/lib/admin-auth";
 import {
   getAllArticles,
+  getAutomationSettings,
   getDashboardStats,
+  getPublishedCountToday,
   saveArticle,
 } from "@/lib/repository";
 import { slugify } from "@/lib/seo";
-import { evaluateSeoPassGate } from "@/lib/seo-gate";
-import type { Article, ArticleStatus } from "@/types/news";
+import {
+  computeMaterialContentHash,
+  getDailyPublishSchedule,
+  validatePublicationGate,
+} from "@/lib/seo-gate";
+import type { Article, ArticleStatus, EditorAttestations } from "@/types/news";
 
 export async function GET(req: Request) {
   const session = await getAdminSession();
@@ -42,19 +51,56 @@ export async function POST(req: Request) {
     }
 
     const slug = body.slug?.trim() ? slugify(body.slug) : slugify(body.title);
-    if (body.status === "published") {
-      const gate = evaluateSeoPassGate({ ...body, slug });
-      if (!gate.passed) {
+    const targetStatus: ArticleStatus = body.status ?? "draft";
+    const nowIso = new Date().toISOString();
+    const contentHash = computeMaterialContentHash({ ...body, slug });
+
+    const rawAtt = body.attestations as Record<string, unknown> | undefined;
+    const attestations =
+      rawAtt && typeof rawAtt === "object"
+        ? ({
+            sourcesVerified: rawAtt.sourcesVerified as boolean,
+            originalValueConfirmed: rawAtt.originalValueConfirmed as boolean,
+            imageRightsConfirmed: rawAtt.imageRightsConfirmed as boolean,
+            bylineAccurate: rawAtt.bylineAccurate as boolean,
+            attestedBy: getVerifiedEditorIdentity(session),
+            attestedAt: nowIso,
+            contentHash,
+            note:
+              typeof rawAtt.note === "string" && rawAtt.note.trim()
+                ? rawAtt.note.trim()
+                : undefined,
+          } satisfies EditorAttestations)
+        : undefined;
+
+    const candidate: Partial<Article> = { ...body, slug, attestations };
+
+    if (targetStatus === "published") {
+      const [settings, publishedToday] = await Promise.all([
+        getAutomationSettings(),
+        getPublishedCountToday(),
+      ]);
+      const schedule = getDailyPublishSchedule(settings.rampStartDate);
+      const gateResult = validatePublicationGate({
+        article: candidate,
+        targetStatus,
+        isAutomated: false,
+        publishedToday,
+        dailyCap: schedule.dailyArticleLimit,
+      });
+      if (!gateResult.allowed) {
         return NextResponse.json(
           {
-            error: `SEO/AdSense Gate failed (${gate.score}%): ${gate.reasons.join(" ")}`,
-            gate,
+            error: `Publication blocked: ${gateResult.reasons.join(" ")}`,
+            gate: gateResult.seoGate,
+            reasons: gateResult.reasons,
           },
           { status: 422 }
         );
       }
     }
-    const saved = await saveArticle({ ...body, slug });
+
+    const saved = await saveArticle(candidate);
     return NextResponse.json({ article: saved }, { status: 201 });
   } catch (err) {
     return NextResponse.json(

@@ -78,6 +78,17 @@ export interface ArticleSEO {
   internalLinks?: InternalLinkSuggestion[];
 }
 
+export interface EditorAttestations {
+  sourcesVerified: boolean;
+  originalValueConfirmed: boolean;
+  imageRightsConfirmed: boolean;
+  bylineAccurate: boolean;
+  attestedBy: string;
+  attestedAt: string;
+  contentHash?: string;
+  note?: string;
+}
+
 export interface Article {
   id: string;
   title: string;
@@ -101,6 +112,7 @@ export interface Article {
   sourceUrls: SourceAttribution[];
   sourceHash?: string;
   seo: ArticleSEO;
+  attestations?: EditorAttestations;
   readingTimeMinutes: number;
   aiGenerated?: boolean;
   views?: number;
@@ -159,6 +171,7 @@ export interface WebStory {
   slides: WebStorySlide[];
   status: "published" | "draft";
   publishedAt: string;
+  attestations?: EditorAttestations;
   views?: number;
 }
 

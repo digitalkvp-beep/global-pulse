@@ -66,6 +66,12 @@ export async function getAdminSession(): Promise<AdminSession | null> {
   return verifySessionToken(token);
 }
 
+export function getVerifiedEditorIdentity(session: AdminSession): string {
+  return session.mode === "firebase"
+    ? session.email
+    : "shared-admin (passcode-authenticated)";
+}
+
 export async function verifyFirebaseIdToken(
   idToken: string
 ): Promise<{ uid: string; email: string } | null> {

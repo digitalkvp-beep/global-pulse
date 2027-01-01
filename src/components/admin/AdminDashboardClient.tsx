@@ -65,26 +65,6 @@ export function AdminDashboardClient({
     }
   }
 
-  async function handlePublishNow(id: string) {
-    setBusyId(id);
-    try {
-      const res = await fetch(`/api/admin/articles/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          status: "published",
-          publishedAt: new Date().toISOString(),
-        }),
-      });
-      if (res.ok) {
-        await refreshData();
-        router.refresh();
-      }
-    } finally {
-      setBusyId(null);
-    }
-  }
-
   async function handleDelete(id: string, title: string) {
     if (!confirm(`Reject and permanently delete "${title}"?`)) return;
     setBusyId(id);
@@ -387,14 +367,13 @@ export function AdminDashboardClient({
                         Edit
                       </Link>
                       {article.status !== "published" && (
-                        <button
-                          onClick={() => handlePublishNow(article.id)}
-                          disabled={busyId === article.id}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                        <Link
+                          href={`/admin/editor/${article.id}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          Publish
-                        </button>
+                          Review &amp; Publish
+                        </Link>
                       )}
                       <button
                         onClick={() => handleDelete(article.id, article.title)}

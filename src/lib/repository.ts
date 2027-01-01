@@ -15,6 +15,12 @@ import {
   SEED_SETTINGS,
 } from "@/lib/seed-data";
 import {
+  computeMaterialContentHash,
+  computeWebStoryContentHash,
+  validatePublicationGate,
+  validateWebStoryPublicationGate,
+} from "@/lib/seo-gate";
+import {
   CATEGORIES,
   type Article,
   type ArticleStatus,
@@ -31,6 +37,7 @@ interface LocalStore {
   authors: Author[];
   feedSources: FeedSource[];
   settings: AutomationSettings;
+  webStories?: WebStory[];
 }
 
 const DATA_DIR = path.join(process.cwd(), ".data");
@@ -42,13 +49,15 @@ function readLocalStore(): LocalStore {
   try {
     if (fs.existsSync(STORE_PATH)) {
       const raw = fs.readFileSync(STORE_PATH, "utf-8");
-      return JSON.parse(raw) as LocalStore;
+      const parsed = JSON.parse(raw) as LocalStore;
+      return { ...parsed, webStories: parsed.webStories ?? [] };
     }
     const initial: LocalStore = {
       articles: SEED_ARTICLES,
       authors: SEED_AUTHORS,
       feedSources: SEED_FEED_SOURCES,
       settings: SEED_SETTINGS,
+      webStories: [],
     };
     fs.mkdirSync(DATA_DIR, { recursive: true });
     fs.writeFileSync(STORE_PATH, JSON.stringify(initial, null, 2), "utf-8");
@@ -60,6 +69,7 @@ function readLocalStore(): LocalStore {
         authors: [...SEED_AUTHORS],
         feedSources: [...SEED_FEED_SOURCES],
         settings: { ...SEED_SETTINGS },
+        webStories: [],
       };
     }
     return memoryStore;
@@ -77,6 +87,10 @@ function writeLocalStore(store: LocalStore): void {
 }
 
 function parseD1Article(row: Record<string, unknown>): Article {
+  const parsedSeo = JSON.parse(String(row.seo || "{}")) as Article["seo"] & {
+    attestations?: Article["attestations"];
+  };
+  const { attestations, ...seo } = parsedSeo;
   return {
     id: String(row.id),
     title: String(row.title),
@@ -99,7 +113,8 @@ function parseD1Article(row: Record<string, unknown>): Article {
     scheduledFor: row.scheduledFor ? String(row.scheduledFor) : undefined,
     sourceUrls: JSON.parse(String(row.sourceUrls || "[]")),
     sourceHash: row.sourceHash ? String(row.sourceHash) : undefined,
-    seo: JSON.parse(String(row.seo || "{}")),
+    seo,
+    attestations,
     readingTimeMinutes: Number(row.readingTimeMinutes || 3),
     aiGenerated: Boolean(row.aiGenerated),
     views: Number(row.views || 0),
@@ -164,7 +179,9 @@ async function d1UpsertArticle(db: D1Database, a: Article): Promise<void> {
       a.scheduledFor ?? null,
       JSON.stringify(a.sourceUrls),
       a.sourceHash ?? null,
-      JSON.stringify(a.seo),
+      JSON.stringify(
+        a.attestations ? { ...a.seo, attestations: a.attestations } : a.seo
+      ),
       a.readingTimeMinutes,
       a.aiGenerated ? 1 : 0
     )
@@ -349,7 +366,8 @@ export async function getRecentArticlesForNewsSitemap(): Promise<Article[]> {
 }
 
 export async function saveArticle(
-  input: Partial<Article> & { id?: string }
+  input: Partial<Article> & { id?: string },
+  options?: { isAutomated?: boolean }
 ): Promise<Article> {
   const nowIso = new Date().toISOString();
   const authors = await getAuthors();
@@ -404,9 +422,32 @@ export async function saveArticle(
         metaDescription: input.excerpt ?? "",
         focusKeyword: "",
       },
+    attestations: input.attestations ?? existing?.attestations,
     readingTimeMinutes,
     aiGenerated: input.aiGenerated ?? existing?.aiGenerated ?? false,
   };
+
+  const substantiveChange =
+    existing != null &&
+    computeMaterialContentHash(existing) !== computeMaterialContentHash(saved);
+  if (substantiveChange && !input.attestations) {
+    saved.attestations = undefined;
+  }
+
+  if (nextStatus === "published") {
+    const publishedToday =
+      existing?.status === "published" ? 0 : await getPublishedCountToday();
+    const gateResult = validatePublicationGate({
+      article: saved,
+      targetStatus: nextStatus,
+      existingArticle: existing,
+      isAutomated: options?.isAutomated ?? false,
+      publishedToday,
+    });
+    if (!gateResult.allowed) {
+      throw new Error(`Publication blocked: ${gateResult.reasons.join(" ")}`);
+    }
+  }
 
   const d1 = await getD1Database();
   if (d1) {
@@ -701,6 +742,75 @@ export async function getWebStoryBySlug(slug: string): Promise<WebStory | null> 
   return stories.find((s) => s.slug === slug) ?? null;
 }
 
+export async function getAllWebStories(
+  status?: "draft" | "published"
+): Promise<WebStory[]> {
+  const d1 = await getD1Database();
+  if (d1) {
+    try {
+      const { results } = status
+        ? await d1
+            .prepare("SELECT * FROM web_stories WHERE status = ? ORDER BY publishedAt DESC LIMIT 100")
+            .bind(status)
+            .all<Record<string, unknown>>()
+        : await d1
+            .prepare("SELECT * FROM web_stories ORDER BY publishedAt DESC LIMIT 100")
+            .all<Record<string, unknown>>();
+      const stories = (results ?? []).map(parseD1WebStory);
+      // Attach stored attestations from system_meta if present
+      const { results: metaRows } = await d1
+        .prepare("SELECT key, value FROM system_meta WHERE key LIKE 'ws_attestation:%'")
+        .all<{ key: string; value: string }>();
+      const attMap = new Map<string, WebStory["attestations"]>();
+      for (const m of metaRows ?? []) {
+        try {
+          const id = m.key.replace(/^ws_attestation:/, "");
+          attMap.set(id, JSON.parse(m.value) as WebStory["attestations"]);
+        } catch {
+          // ignore
+        }
+      }
+      return stories.map((s) => ({
+        ...s,
+        attestations: attMap.get(s.id) ?? s.attestations,
+      }));
+    } catch {
+      return [];
+    }
+  }
+  const local = readLocalStore().webStories ?? [];
+  return status ? local.filter((s) => s.status === status) : local;
+}
+
+export async function getWebStoryById(id: string): Promise<WebStory | null> {
+  const d1 = await getD1Database();
+  if (d1) {
+    try {
+      const row = await d1
+        .prepare("SELECT * FROM web_stories WHERE id = ? LIMIT 1")
+        .bind(id)
+        .first<Record<string, unknown>>();
+      if (!row) return null;
+      const story = parseD1WebStory(row);
+      const attRow = await d1
+        .prepare("SELECT value FROM system_meta WHERE key = ? LIMIT 1")
+        .bind(`ws_attestation:${id}`)
+        .first<{ value: string }>();
+      if (attRow?.value) {
+        try {
+          story.attestations = JSON.parse(attRow.value) as WebStory["attestations"];
+        } catch {
+          // ignore
+        }
+      }
+      return story;
+    } catch {
+      return null;
+    }
+  }
+  return (readLocalStore().webStories ?? []).find((s) => s.id === id) ?? null;
+}
+
 export async function getWebStoriesCountToday(): Promise<number> {
   const todayPrefix = new Date().toISOString().slice(0, 10);
   const d1 = await getD1Database();
@@ -717,10 +827,41 @@ export async function getWebStoriesCountToday(): Promise<number> {
       return 0;
     }
   }
-  return 0;
+  return (readLocalStore().webStories ?? []).filter(
+    (s) => s.status === "published" && (s.publishedAt || "").startsWith(todayPrefix)
+  ).length;
 }
 
-export async function saveWebStory(story: WebStory): Promise<WebStory> {
+export async function saveWebStory(
+  story: WebStory,
+  options?: { isAutomated?: boolean }
+): Promise<WebStory> {
+  const existing = story.id ? await getWebStoryById(story.id) : null;
+  const substantiveChange =
+    existing != null &&
+    computeWebStoryContentHash(existing) !== computeWebStoryContentHash(story);
+
+  const nextStory: WebStory = {
+    ...story,
+    attestations:
+      substantiveChange && !story.attestations ? undefined : story.attestations,
+  };
+
+  if (nextStory.status === "published") {
+    const webStoriesToday =
+      existing?.status === "published" ? 0 : await getWebStoriesCountToday();
+    const gate = validateWebStoryPublicationGate({
+      story: nextStory,
+      targetStatus: "published",
+      existingStory: existing,
+      isAutomated: options?.isAutomated ?? false,
+      webStoriesToday,
+    });
+    if (!gate.allowed) {
+      throw new Error(`Web Story publication blocked: ${gate.reasons.join(" ")}`);
+    }
+  }
+
   const d1 = await getD1Database();
   if (d1) {
     await d1
@@ -728,23 +869,57 @@ export async function saveWebStory(story: WebStory): Promise<WebStory> {
         `INSERT INTO web_stories (id, slug, title, coverImage, category, authorName, authorSlug, articleSlug, slides, status, publishedAt, views)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
-           title=excluded.title, coverImage=excluded.coverImage, slides=excluded.slides, status=excluded.status`
+           title=excluded.title, coverImage=excluded.coverImage, category=excluded.category,
+           articleSlug=excluded.articleSlug, slides=excluded.slides, status=excluded.status,
+           publishedAt=excluded.publishedAt`
       )
       .bind(
-        story.id,
-        story.slug,
-        story.title,
-        story.coverImage,
-        story.category,
-        story.authorName,
-        story.authorSlug,
-        story.articleSlug ?? null,
-        JSON.stringify(story.slides),
-        story.status,
-        story.publishedAt,
-        story.views ?? 0
+        nextStory.id,
+        nextStory.slug,
+        nextStory.title,
+        nextStory.coverImage,
+        nextStory.category,
+        nextStory.authorName,
+        nextStory.authorSlug,
+        nextStory.articleSlug ?? null,
+        JSON.stringify(nextStory.slides),
+        nextStory.status,
+        nextStory.publishedAt,
+        nextStory.views ?? 0
       )
       .run();
+
+    if (nextStory.attestations) {
+      await d1
+        .prepare(
+          `INSERT INTO system_meta (key, value, updatedAt)
+           VALUES (?, ?, ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt`
+        )
+        .bind(
+          `ws_attestation:${nextStory.id}`,
+          JSON.stringify(nextStory.attestations),
+          new Date().toISOString()
+        )
+        .run();
+    } else if (substantiveChange) {
+      await d1
+        .prepare("DELETE FROM system_meta WHERE key = ?")
+        .bind(`ws_attestation:${nextStory.id}`)
+        .run();
+    }
+    return nextStory;
   }
-  return story;
+
+  const store = readLocalStore();
+  const list = store.webStories ?? [];
+  const idx = list.findIndex((s) => s.id === nextStory.id);
+  if (idx >= 0) {
+    list[idx] = nextStory;
+  } else {
+    list.unshift(nextStory);
+  }
+  store.webStories = list;
+  writeLocalStore(store);
+  return nextStory;
 }

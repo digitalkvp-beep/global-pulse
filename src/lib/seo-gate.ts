@@ -1,9 +1,19 @@
-import type { Article } from "@/types/news";
+import crypto from "node:crypto";
+import type { Article, ArticleStatus, EditorAttestations, WebStory } from "@/types/news";
+
+export const MAX_DAILY_PUBLISH_CAP = 10;
+export const MAX_DAILY_WEB_STORY_CAP = 5;
 
 export interface SeoGateResult {
   passed: boolean;
   score: number;
   reasons: string[];
+}
+
+export interface PublicationGateResult {
+  allowed: boolean;
+  reasons: string[];
+  seoGate: SeoGateResult;
 }
 
 const TEMPLATE_MARKERS = [
@@ -13,10 +23,61 @@ const TEMPLATE_MARKERS = [
 ];
 
 /**
- * Progressive daily publishing cap to protect AdSense & Google News standing:
- * - Days 1–10:  10 posts/day
- * - Days 11–25: 20 posts/day (after 10 days, +15 days ramp)
- * - Days 26+:   30 posts/day
+ * Deterministic SHA-256 hash of an article's material content so editor attestations
+ * are bound to the exact reviewed text, sources, image, and byline.
+ */
+export function computeMaterialContentHash(article: Partial<Article>): string {
+  const payload = {
+    title: (article.title || "").trim(),
+    subtitle: (article.subtitle || "").trim(),
+    slug: (article.slug || "").trim(),
+    content: (article.content || "").trim(),
+    excerpt: (article.excerpt || "").trim(),
+    category: article.category || "",
+    authorId: (article.authorId || "").trim(),
+    featuredImage: {
+      url: (article.featuredImage?.url || "").trim(),
+      alt: (article.featuredImage?.alt || "").trim(),
+      credit: (article.featuredImage?.credit || "").trim(),
+    },
+    sourceUrls: (article.sourceUrls || []).map((s) => ({
+      title: (s.title || "").trim(),
+      url: (s.url || "").trim(),
+      publisher: (s.publisher || "").trim(),
+    })),
+  };
+  return crypto
+    .createHash("sha256")
+    .update(JSON.stringify(payload))
+    .digest("hex");
+}
+
+/**
+ * Deterministic SHA-256 hash of a Web Story's material content.
+ */
+export function computeWebStoryContentHash(story: Partial<WebStory>): string {
+  const payload = {
+    title: (story.title || "").trim(),
+    slug: (story.slug || "").trim(),
+    coverImage: (story.coverImage || "").trim(),
+    category: story.category || "",
+    authorSlug: (story.authorSlug || "").trim(),
+    articleSlug: (story.articleSlug || "").trim(),
+    slides: (story.slides || []).map((s) => ({
+      headline: (s.headline || "").trim(),
+      text: (s.text || "").trim(),
+      imageUrl: (s.imageUrl || "").trim(),
+      credit: (s.credit || "").trim(),
+    })),
+  };
+  return crypto
+    .createHash("sha256")
+    .update(JSON.stringify(payload))
+    .digest("hex");
+}
+
+/**
+ * Daily publishing cap (maximum 10/day; never a quota to release unchecked work).
  */
 export function getDailyPublishSchedule(rampStartIso?: string): {
   dayNumber: number;
@@ -32,24 +93,194 @@ export function getDailyPublishSchedule(rampStartIso?: string): {
   );
   const dayNumber = elapsedDays + 1;
 
-  let dailyArticleLimit = 10;
-  if (dayNumber > 25) {
-    dailyArticleLimit = 30;
-  } else if (dayNumber > 10) {
-    dailyArticleLimit = 20;
-  }
-
   return {
     dayNumber,
-    dailyArticleLimit,
+    dailyArticleLimit: MAX_DAILY_PUBLISH_CAP,
     dailyWebStoryLimit: 5,
   };
 }
 
 /**
- * Strict SEO & AdSense Pass Gate.
- * An automated article is auto-published ONLY if it passes all checks.
- * Otherwise it is held as status='draft' so thin/template content never goes live.
+ * Validates that all 4 required human editor attestations are literal `true`
+ * and bound to the current material contentHash (when provided).
+ * Note: Editor attestations are not automated proof of truth or AdSense approval.
+ */
+export function validateEditorAttestations(
+  attestations?: Partial<EditorAttestations> | Record<string, unknown> | null,
+  expectedContentHash?: string
+): { valid: boolean; reasons: string[] } {
+  const reasons: string[] = [];
+  if (!attestations || typeof attestations !== "object") {
+    return {
+      valid: false,
+      reasons: ["Editor attestations are required before publication."],
+    };
+  }
+  const att = attestations as Record<string, unknown>;
+  if (att.sourcesVerified !== true) {
+    reasons.push("Missing attestation: direct supporting source URLs and factual verification (must be boolean true).");
+  }
+  if (att.originalValueConfirmed !== true) {
+    reasons.push("Missing attestation: original value beyond source summary (must be boolean true).");
+  }
+  if (att.imageRightsConfirmed !== true) {
+    reasons.push("Missing attestation: image rights and attribution verified (must be boolean true).");
+  }
+  if (att.bylineAccurate !== true) {
+    reasons.push("Missing attestation: accurate byline confirmed (must be boolean true).");
+  }
+  if (typeof att.attestedBy !== "string" || !att.attestedBy.trim()) {
+    reasons.push("Missing recorded editor identity (attestedBy).");
+  }
+  if (typeof att.attestedAt !== "string" || Number.isNaN(Date.parse(att.attestedAt))) {
+    reasons.push("Missing valid attestation timestamp (attestedAt).");
+  }
+  if (expectedContentHash) {
+    if (typeof att.contentHash !== "string" || att.contentHash !== expectedContentHash) {
+      reasons.push("Stale attestation: material content changed since last editor review; fresh attestation required.");
+    }
+  }
+  return { valid: reasons.length === 0, reasons };
+}
+
+/**
+ * Authoritative server-side publication gate enforced across all publish paths.
+ */
+export function validatePublicationGate(options: {
+  article: Partial<Article>;
+  targetStatus: ArticleStatus;
+  existingArticle?: Partial<Article> | null;
+  existingStatus?: ArticleStatus;
+  isAutomated?: boolean;
+  publishedToday?: number;
+  dailyCap?: number;
+}): PublicationGateResult {
+  const {
+    article,
+    targetStatus,
+    existingArticle,
+    existingStatus = existingArticle?.status,
+    isAutomated = false,
+    publishedToday = 0,
+    dailyCap = MAX_DAILY_PUBLISH_CAP,
+  } = options;
+
+  const seoGate = evaluateSeoPassGate(article);
+
+  if (targetStatus !== "published") {
+    return { allowed: true, reasons: [], seoGate };
+  }
+
+  const reasons: string[] = [];
+
+  if (isAutomated) {
+    reasons.push("Automated ingestion and scheduled jobs cannot publish; they may only create drafts.");
+  }
+
+  const currentHash = computeMaterialContentHash(article);
+  const isNewTransitionToPublished = existingStatus !== "published";
+  const canCompareExisting = existingArticle != null;
+  const hasSubstantiveEditToPublished =
+    existingStatus === "published" &&
+    (!canCompareExisting ||
+      computeMaterialContentHash(existingArticle) !== currentHash);
+
+  if (isNewTransitionToPublished || hasSubstantiveEditToPublished) {
+    const att = validateEditorAttestations(article.attestations, currentHash);
+    if (!att.valid) {
+      reasons.push(...att.reasons);
+    }
+  }
+
+  if (isNewTransitionToPublished) {
+    const effectiveCap = Math.min(MAX_DAILY_PUBLISH_CAP, dailyCap);
+    if (publishedToday >= effectiveCap) {
+      reasons.push(`Daily publication maximum (${effectiveCap}/day) reached.`);
+    }
+  }
+
+  if (!seoGate.passed) {
+    reasons.push(...seoGate.reasons);
+  }
+
+  return {
+    allowed: reasons.length === 0,
+    reasons,
+    seoGate,
+  };
+}
+
+/**
+ * Authoritative server-side publication gate for Web Stories.
+ */
+export function validateWebStoryPublicationGate(options: {
+  story: Partial<WebStory>;
+  targetStatus: "draft" | "published";
+  existingStory?: Partial<WebStory> | null;
+  existingStatus?: "draft" | "published";
+  isAutomated?: boolean;
+  webStoriesToday?: number;
+  dailyCap?: number;
+}): { allowed: boolean; reasons: string[] } {
+  const {
+    story,
+    targetStatus,
+    existingStory,
+    existingStatus = existingStory?.status,
+    isAutomated = false,
+    webStoriesToday = 0,
+    dailyCap = MAX_DAILY_WEB_STORY_CAP,
+  } = options;
+
+  if (targetStatus !== "published") {
+    return { allowed: true, reasons: [] };
+  }
+
+  const reasons: string[] = [];
+
+  if (isAutomated) {
+    reasons.push("Automated jobs cannot publish Web Stories; they may only create drafts.");
+  }
+
+  if (!story.title || story.title.trim().length < 15) {
+    reasons.push("Web Story title must be at least 15 characters.");
+  }
+  if (!story.coverImage || !story.coverImage.trim()) {
+    reasons.push("Web Story coverImage is required.");
+  }
+  if (!Array.isArray(story.slides) || story.slides.length < 3) {
+    reasons.push("Web Story must contain at least 3 slides.");
+  }
+
+  const currentHash = computeWebStoryContentHash(story);
+  const isNewTransitionToPublished = existingStatus !== "published";
+  const canCompareExisting = existingStory != null;
+  const hasSubstantiveEditToPublished =
+    existingStatus === "published" &&
+    (!canCompareExisting || computeWebStoryContentHash(existingStory) !== currentHash);
+
+  if (isNewTransitionToPublished || hasSubstantiveEditToPublished) {
+    const att = validateEditorAttestations(story.attestations, currentHash);
+    if (!att.valid) {
+      reasons.push(...att.reasons);
+    }
+  }
+
+  if (isNewTransitionToPublished) {
+    const effectiveCap = Math.min(MAX_DAILY_WEB_STORY_CAP, dailyCap);
+    if (webStoriesToday >= effectiveCap) {
+      reasons.push(`Daily Web Story maximum (${effectiveCap}/day) reached.`);
+    }
+  }
+
+  return {
+    allowed: reasons.length === 0,
+    reasons,
+  };
+}
+
+/**
+ * Editorial & SEO Pass Gate.
  */
 export function evaluateSeoPassGate(article: Partial<Article>): SeoGateResult {
   const reasons: string[] = [];
@@ -81,7 +312,9 @@ export function evaluateSeoPassGate(article: Partial<Article>): SeoGateResult {
 
   const wordCount = content.split(/\s+/).filter(Boolean).length;
   if (wordCount < 600) {
-    reasons.push(`Article too thin (${wordCount} words; minimum 600 required for AdSense).`);
+    reasons.push(
+      `Article below local editorial depth target (${wordCount} words; editorial heuristic minimum 600 words, not a Google/AdSense policy rule).`
+    );
   }
 
   const headingCount = (content.match(/^##\s+/gm) || []).length;

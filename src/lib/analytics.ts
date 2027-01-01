@@ -266,8 +266,8 @@ export async function getAnalyticsData(): Promise<AnalyticsPayload> {
   const ms180d = new Date(now.getTime() - 180 * 86400000).toISOString();
 
   let events60d: RealtimeEvent[] = [];
-  let dailyViewCounts = new Map<string, number>();
-  let monthlyViewCounts = new Map<string, number>();
+  const dailyViewCounts = new Map<string, number>();
+  const monthlyViewCounts = new Map<string, number>();
 
   if (d1) {
     try {

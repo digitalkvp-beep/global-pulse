@@ -413,7 +413,7 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
       };
 
   const existingHashes = new Set(hashesRes.results.map((r) => r.sourceHash));
-  let publishedToday = Number(pubTodayRow?.cnt ?? 0);
+  const publishedToday = Number(pubTodayRow?.cnt ?? 0);
   let webStoriesToday = Number(wsTodayRow?.cnt ?? 0);
   const schedule = getDailyPublishSchedule(settings.rampStartDate);
   const blocked = settings.excludedKeywords.map((k) => k.toLowerCase());
@@ -430,7 +430,7 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
     minutesSinceLast >= intervalMinutes - 5;
 
   let fetched = 0;
-  let publishedCount = 0;
+  const publishedCount = 0;
   let draftCount = 0;
   let wsCount = 0;
 
@@ -519,7 +519,7 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
 
   const usedRunImages = new Set<string>();
   for (const { item, category, hash } of candidates) {
-    if (publishedCount >= 1) break;
+    if (draftCount >= 1) break;
     const pool = NICHE_AUTHORS[category] || NICHE_AUTHORS.trending;
     const authorIdx = parseInt(hash.slice(0, 4), 16) % pool.length;
     const author = pool[authorIdx];
@@ -622,14 +622,9 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
       }
     }
 
-    const canPublish = gate.passed && publishedToday < schedule.dailyArticleLimit;
-    article.status = canPublish ? "published" : "draft";
-    if (canPublish) {
-      publishedToday++;
-      publishedCount++;
-    } else {
-      draftCount++;
-    }
+    // Draft-only automation: scheduled jobs never auto-publish; human editor must review & attest.
+    article.status = "draft";
+    draftCount++;
 
     await db
       .prepare(
@@ -638,7 +633,7 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
           featuredImage, authorId, authorSlug, authorName, status,
           isBreaking, isFeatured, publishedAt, updatedAt, createdAt,
           scheduledFor, sourceUrls, sourceHash, seo, readingTimeMinutes, aiGenerated, views
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, NULL, ?, ?, ?, ?, 1, 0)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 0, 0, ?, ?, ?, NULL, ?, ?, ?, ?, 1, 0)
         ON CONFLICT(id) DO NOTHING`
       )
       .bind(
@@ -654,7 +649,6 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
         article.authorId,
         article.authorSlug,
         article.authorName,
-        article.status,
         article.publishedAt,
         article.updatedAt,
         article.createdAt,
@@ -665,7 +659,7 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
       )
       .run();
 
-    // Agent 4: Auto-create up to 5 Web Stories/day
+    // Agent 4: Auto-create up to 5 Web Story drafts/day (human editor publishes)
     if (webStoriesToday < schedule.dailyWebStoryLimit) {
       const ws: WebStory = {
         id: `ws-${article.id}`,
@@ -675,7 +669,7 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
         category: article.category,
         authorName: article.authorName,
         authorSlug: article.authorSlug,
-        articleSlug: article.status === "published" ? article.slug : undefined,
+        articleSlug: undefined,
         slides: [
           {
             headline: article.title,
@@ -696,7 +690,7 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
             credit: "Global Pulse Daily",
           },
         ],
-        status: "published",
+        status: "draft",
         publishedAt: nowIso,
         views: 0,
       };
@@ -704,7 +698,7 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
       await db
         .prepare(
           `INSERT INTO web_stories (id, slug, title, coverImage, category, authorName, authorSlug, articleSlug, slides, status, publishedAt, views)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, 0)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, 0)
            ON CONFLICT(id) DO NOTHING`
         )
         .bind(
@@ -795,19 +789,6 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
       };
 
       let gate = evaluateSeoPassGate(draftObj);
-      if (gate.passed && publishedToday < schedule.dailyArticleLimit) {
-        const nowIso = new Date().toISOString();
-        await db
-          .prepare(
-            "UPDATE articles SET status = 'published', publishedAt = ?, updatedAt = ? WHERE id = ?"
-          )
-          .bind(nowIso, nowIso, row.id)
-          .run();
-        publishedToday++;
-        publishedCount++;
-        continue;
-      }
-
       if (!gate.passed) {
         const source = parsedSources[0] || {
           title: row.title,
@@ -858,17 +839,13 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
 
           gate = evaluateSeoPassGate(draftObj);
           const nowIso = new Date().toISOString();
-          const nextStatus =
-            gate.passed && publishedToday < schedule.dailyArticleLimit
-              ? "published"
-              : "draft";
 
+          // Always remain 'draft'; human editor attestation is required to publish.
           await db
             .prepare(
               `UPDATE articles
                SET title = ?, subtitle = ?, excerpt = ?, content = ?,
-                   seo = ?, readingTimeMinutes = ?, status = ?, updatedAt = ?,
-                   publishedAt = CASE WHEN ? = 'published' THEN ? ELSE publishedAt END
+                   seo = ?, readingTimeMinutes = ?, status = 'draft', updatedAt = ?
                WHERE id = ?`
             )
             .bind(
@@ -878,18 +855,10 @@ export async function runHourlyAutomation(env: CronEnv): Promise<{
               newContent,
               JSON.stringify(newSeo),
               newReadingTime,
-              nextStatus,
-              nowIso,
-              nextStatus,
               nowIso,
               row.id
             )
             .run();
-
-          if (nextStatus === "published") {
-            publishedToday++;
-            publishedCount++;
-          }
         }
       }
     }

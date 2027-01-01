@@ -80,33 +80,32 @@ export async function POST(req: Request) {
     const slug = body.slug ? slugify(body.slug) : slugify(body.title);
     const candidate: Partial<Article> = { ...body, slug };
 
-    // 1. Run strict SEO & AdSense Pass Gate
+    // 1. Run strict SEO & AdSense Pass Gate (for readiness scoring only)
     const gate = evaluateSeoPassGate(candidate);
 
-    // 2. Check progressive daily publish ramp cap (10/day -> 20/day -> 30/day)
+    // 2. Check daily publish schedule info
     const [settings, publishedToday] = await Promise.all([
       getAutomationSettings(),
       getPublishedCountToday(),
     ]);
     const schedule = getDailyPublishSchedule(settings.rampStartDate);
-    const underDailyCap = publishedToday < schedule.dailyArticleLimit;
 
-    const shouldPublish =
-      body.autoPublish !== false && gate.passed && underDailyCap;
-
-    const saved = await saveArticle({
-      ...candidate,
-      status: shouldPublish ? "published" : "draft",
-      aiGenerated: true,
-      publishedAt: shouldPublish ? new Date().toISOString() : undefined,
-    });
+    // Automated agents may only create drafts; explicit human editor publication is required.
+    const saved = await saveArticle(
+      {
+        ...candidate,
+        status: "draft",
+        aiGenerated: true,
+      },
+      { isAutomated: true }
+    );
 
     return NextResponse.json(
       {
         id: saved.id,
         status: saved.status,
         gate,
-        publishedToday: shouldPublish ? publishedToday + 1 : publishedToday,
+        publishedToday,
         dailyLimit: schedule.dailyArticleLimit,
         dayNumber: schedule.dayNumber,
         article: saved,

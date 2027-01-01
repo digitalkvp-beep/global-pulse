@@ -6,6 +6,7 @@ import {
   BarChart3,
   ExternalLink,
   FilePlus2,
+  Layers,
   LayoutDashboard,
   LogOut,
   Newspaper,
@@ -39,6 +40,12 @@ export function AdminShell({
       label: "Dashboard & Queue",
       icon: LayoutDashboard,
       active: pathname === "/admin",
+    },
+    {
+      href: "/admin/web-stories",
+      label: "Web Stories",
+      icon: Layers,
+      active: pathname === "/admin/web-stories",
     },
     {
       href: "/admin/analytics",
